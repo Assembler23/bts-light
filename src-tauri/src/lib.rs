@@ -142,6 +142,7 @@ pub fn run() {
             commands::badhub_turnier_info,
             commands::punktspiel_koppeln,
             commands::punktspiel_info,
+            commands::punktspiel_begegnungen,
             commands::azure_tts_speak,
             commands::tts_dienste_pruefen,
             commands::tts_verbrauch,

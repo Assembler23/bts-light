@@ -699,6 +699,10 @@ pub fn router(ctx: Arc<ServerCtx>) -> Router {
         .route("/info/ad/state", get(info_ad_state))
         .route("/info/begegnung", get(info_begegnung_page))
         .route("/info/begegnung/state", get(info_begegnung_state))
+        .route("/info/begegnung/{nr}", get(info_begegnung_nr_page))
+        .route("/info/begegnungen/{paar}", get(info_spieltag_paar_page))
+        .route("/info/spieltag", get(info_spieltag_page))
+        .route("/info/spieltag/state", get(info_spieltag_state))
         .route("/info/spielfolge", get(info_spielfolge_page))
         .route("/info/spielfolge/state", get(info_spielfolge_state))
         .route("/combo", get(combo_page))
@@ -2013,8 +2017,10 @@ struct ClubLogoQuery {
 
 /// Gehört die Vereins-ID zu einer der beiden Mannschaften der laufenden
 /// Begegnung? Ohne Begegnung ist keine ID erlaubt.
-fn vereins_id_erlaubt(id: u32, sicht: Option<&relay_proto::BegegnungSicht>) -> bool {
-    sicht.is_some_and(|s| s.heim_verein_id == Some(id) || s.gast_verein_id == Some(id))
+fn vereins_id_erlaubt(id: u32, sichten: &[relay_proto::BegegnungSicht]) -> bool {
+    sichten
+        .iter()
+        .any(|s| s.heim_verein_id == Some(id) || s.gast_verein_id == Some(id))
 }
 
 /// Vereins-ID aus der Anfrage: nur eine positive Zahl. Alles andere ist
@@ -2038,7 +2044,7 @@ async fn info_club_logo(
         Some(roh) => match vereins_id(roh).filter(|id| {
             vereins_id_erlaubt(
                 *id,
-                crate::quelle::begegnung_sicht(&ctx.app_config_arc()).as_ref(),
+                &crate::quelle::begegnung_sichten(&ctx.app_config_arc()),
             )
         }) {
             Some(id) => {
@@ -2512,21 +2518,87 @@ fn begegnung_marke(rumpf: &str) -> String {
 /// Ist die Quelle kein Punktspiel oder noch kein Paket gelesen, ist die
 /// Anzeige inaktiv (`aktiv: false`) — die Seite zeigt dann ihren Hinweis.
 /// Dieselbe Form liefert der Relay (`/{ns}/info/begegnung/state`).
-fn begegnung_rumpf(ctx: &ServerCtx) -> String {
-    let sicht = crate::quelle::begegnung_sicht(&ctx.app_config_arc());
-    let anzeige = crate::quelle::punktspiel::begegnung_anzeige(sicht.as_ref(), &ctx.tablet);
+fn begegnung_rumpf(ctx: &ServerCtx, position: u8) -> String {
+    let sichten = crate::quelle::begegnung_sichten(&ctx.app_config_arc());
+    let anzeige = crate::quelle::punktspiel::begegnung_anzeige(
+        relay_proto::sicht_an(&sichten, position),
+        &ctx.tablet,
+    );
+    serde_json::to_string(&anzeige).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Rumpf der Spieltag-Route (ADR 0110): alle Begegnungen mit Live-Stand.
+/// Dieselbe Form liefert der Relay (`/{ns}/info/spieltag/state`).
+fn spieltag_rumpf(ctx: &ServerCtx) -> String {
+    let sichten = crate::quelle::begegnung_sichten(&ctx.app_config_arc());
+    let anzeige = crate::quelle::punktspiel::spieltag_anzeige(&sichten, &ctx.tablet);
     serde_json::to_string(&anzeige).unwrap_or_else(|_| "{}".to_string())
 }
 
 async fn info_begegnung_state(
     State(ctx): State<Arc<ServerCtx>>,
     Query(q): Query<DeviceHeartbeat>,
+    Query(pos): Query<PositionQuery>,
     headers: axum::http::HeaderMap,
 ) -> Response {
     note_heartbeat(&ctx, &q);
-    let rumpf = begegnung_rumpf(&ctx);
+    let rumpf = begegnung_rumpf(&ctx, pos.pos.unwrap_or(1));
+    marken_json(&headers, rumpf)
+}
+
+/// Position im Hallenspieltag (`?pos=`, Vorgabe 1, ADR 0110).
+#[derive(serde::Deserialize, Default)]
+struct PositionQuery {
+    #[serde(default)]
+    pos: Option<u8>,
+}
+
+/// Seite einer bestimmten Begegnung (`/info/begegnung/<n>`, ADR 0110):
+/// dieselbe Seite wie ohne Nummer, sie liest die Position aus der Adresse.
+async fn info_begegnung_nr_page(Path(nr): Path<String>) -> Response {
+    if !position_gueltig(&nr) {
+        return (StatusCode::NOT_FOUND, "Unbekannte Seite").into_response();
+    }
+    info_begegnung_page().await.into_response()
+}
+
+/// Positionsangabe einer Adresse: 1 bis `MAX_BEGEGNUNGEN`.
+fn position_gueltig(text: &str) -> bool {
+    text.parse::<u8>()
+        .is_ok_and(|p| (1..=relay_proto::MAX_BEGEGNUNGEN as u8).contains(&p))
+}
+
+/// Zwei Begegnungen nebeneinander (`/info/begegnungen/<n>,<m>`) und alle
+/// kompakt (`/info/spieltag`) — eine Seite, sie wählt die Darstellung nach
+/// ihrer Adresse (ADR 0110).
+async fn info_spieltag_paar_page(Path(paar): Path<String>) -> Response {
+    let teile: Vec<&str> = paar.split(',').collect();
+    if teile.is_empty() || teile.len() > 2 || !teile.iter().all(|t| position_gueltig(t)) {
+        return (StatusCode::NOT_FOUND, "Unbekannte Seite").into_response();
+    }
+    info_spieltag_page().await.into_response()
+}
+
+async fn info_spieltag_page() -> impl IntoResponse {
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Html(assets::aktiv().koerper(Seite::Spieltag)),
+    )
+}
+
+async fn info_spieltag_state(
+    State(ctx): State<Arc<ServerCtx>>,
+    Query(q): Query<DeviceHeartbeat>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    note_heartbeat(&ctx, &q);
+    marken_json(&headers, spieltag_rumpf(&ctx))
+}
+
+/// JSON-Antwort mit Marke; 304, wenn die Seite den Stand schon hat.
+fn marken_json(headers: &axum::http::HeaderMap, rumpf: String) -> Response {
     let etag = begegnung_marke(&rumpf);
-    if marke_bekannt(&headers, &etag) {
+    if marke_bekannt(headers, &etag) {
         return (
             StatusCode::NOT_MODIFIED,
             [
@@ -5172,6 +5244,7 @@ mod tests {
         let r = info_begegnung_state(
             State(ctx.clone()),
             Query(DeviceHeartbeat::default()),
+            Query(PositionQuery::default()),
             headers,
         )
         .await;
@@ -5205,6 +5278,75 @@ mod tests {
         h.insert(header::IF_NONE_MATCH, marke.parse().unwrap());
         let (status, _, _) = begegnung_stand(&ctx, h).await;
         assert_eq!(status, StatusCode::NOT_MODIFIED);
+    }
+
+    /// Hallenspieltag (ADR 0110): Stand-Route aller Begegnungen und die
+    /// Adressprüfung der Seiten.
+    #[tokio::test]
+    async fn spieltag_routen_im_lan() {
+        let ctx = Arc::new(make_ctx(0));
+        let r = info_spieltag_state(
+            State(ctx.clone()),
+            Query(DeviceHeartbeat::default()),
+            axum::http::HeaderMap::new(),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(r.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            j["aktiv"],
+            serde_json::json!(false),
+            "ohne Punktspiel inaktiv"
+        );
+        assert_eq!(
+            info_begegnung_nr_page(Path("2".into())).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            info_begegnung_nr_page(Path("0".into())).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            info_spieltag_paar_page(Path("1,2".into())).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            info_spieltag_paar_page(Path("1,2,3".into())).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            info_spieltag_paar_page(Path("x".into())).await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    /// Die Anzeige aller Begegnungen mischt den Tablet-Stand je Match-ID.
+    #[test]
+    fn spieltag_anzeige_im_lan_ordnet_den_stand_der_richtigen_begegnung_zu() {
+        let ctx = make_ctx(0);
+        let sicht = |position: u8, mid: i64| relay_proto::BegegnungSicht {
+            position,
+            best_of: 3,
+            ziel: 21,
+            kappe: 30,
+            spiele: vec![relay_proto::BegegnungZeile {
+                nr: mid,
+                status: relay_proto::BegegnungStatus::Laeuft,
+                feld: Some(i64::from(position)),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let a = crate::quelle::punktspiel::spieltag_anzeige(
+            &[sicht(1, 101), sicht(2, 201)],
+            &ctx.tablet,
+        );
+        assert!(a.aktiv);
+        assert_eq!(a.begegnungen.len(), 2);
+        assert!(!crate::quelle::punktspiel::spieltag_anzeige(&[], &ctx.tablet).aktiv);
     }
 
     /// Der Live-Stand kommt vom Tablet und wird über die Match-ID zugeordnet;
@@ -5276,10 +5418,16 @@ mod tests {
             gast_verein_id: None,
             ..Default::default()
         };
-        assert!(vereins_id_erlaubt(17, Some(&sicht)));
-        assert!(!vereins_id_erlaubt(18, Some(&sicht)));
+        assert!(vereins_id_erlaubt(17, std::slice::from_ref(&sicht)));
+        assert!(!vereins_id_erlaubt(18, std::slice::from_ref(&sicht)));
         // Ohne Begegnung (Turnier, noch kein Paket) ist keine ID erlaubt.
-        assert!(!vereins_id_erlaubt(17, None));
+        assert!(!vereins_id_erlaubt(17, &[]));
+        // Hallenspieltag: die Vereine aller Begegnungen.
+        let zweite = relay_proto::BegegnungSicht {
+            gast_verein_id: Some(23),
+            ..Default::default()
+        };
+        assert!(vereins_id_erlaubt(23, &[sicht.clone(), zweite]));
     }
 
     /// Eine gültige, aber fremde Vereins-ID löst keinen Abruf aus: 404.

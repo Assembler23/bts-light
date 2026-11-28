@@ -487,6 +487,8 @@ jobs:
         run: node scripts/test-abruf-frist.mjs
       - name: Monitoransicht Begegnung (Seitenlogik und Inline-Kopie)
         run: node scripts/test-begegnung-ansicht.mjs
+      - name: Hallenspieltag-Ansichten (Seitenlogik und Inline-Kopien)
+        run: node scripts/test-spieltag-ansicht.mjs
 
       # Server-Uhr der Anzeigen (Etappe ETag, 1c): Der Offset kommt aus dem
       # 200-Abruf UND dem WS-Herzschlag, überlebt eine 304-Serie und bleibt

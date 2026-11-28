@@ -4,6 +4,9 @@
 > Ergebnis. Entscheidung: [ADR 0107](../adr/0107-punktspiel-als-dritte-turnierquelle.md), in badhub ADR-0092
 > („Live-Scoring für Punktspiele“) und dort `docs/features/live_scoring.md` (Vertrag der API).
 > Entstanden aus dem Auftrag von Tilo vom 22.11.2026, ohne den `/idee`-Ablauf.
+>
+> **Seit v0.9.476:** ein Zählwerk für mehrere Begegnungen einer Halle (Hallenspieltag,
+> [hallenspieltag.md](hallenspieltag.md), ADR 0110). Das Paket kommt in Schema 2, die Match-ID ist `mid`.
 
 ## Ziel
 
@@ -31,12 +34,12 @@ Alles in `src-tauri/src/quelle/punktspiel.rs`.
 |---|---|
 | Kopplung | `POST {basis}/koppeln` mit Code, Installations-ID und Name. Das Gerätetoken liegt verschlüsselt unter `punktspiele/<uuid>/geraet.bin` (Schlüssel `punktspiele/schluessel.bin`, Verfahren wie bei badhub-Turnieren). In `config.json` steht nur `punktspiel` (Kennung, Name, API-Basis, Gerätename), nie das Token |
 | API-Basis | aus der Liveticker-Adresse: `…/api/live_update.php` → `…/api/ls/v1`. Folgt dem Testsystem-Schalter, nur https |
-| Lesen | `stand()` fragt im Takt der Sync-Schleife (5 s) `GET {basis}/begegnung` mit `If-None-Match`. Das Paket wird nicht gespeichert |
-| Abbildung | `abbilden()`: Match-ID = Spielnummer, Feld-ID = Feldnummer, je Spiel eine Klasse mit dem Disziplinnamen („1.HD“), Runde = „Heim – Gast“, Verein = Mannschaftsname. Eine Seite mit unvollständiger Aufstellung bleibt leer: das Spiel ist dann nicht spielbereit und wird weder von Hand noch automatisch aufgerufen |
+| Lesen | `stand()` fragt im Takt der Sync-Schleife (5 s) `GET {basis}/begegnung?schema=2` mit `If-None-Match`. Das Paket wird nicht gespeichert. Schema 1 (badhub vor dem Hallenspieltag) wird zu einem Spieltag mit einer Begegnung (`Paket::alt`) |
+| Abbildung | `abbilden()`: Match-ID = `mid` (bei Schema 1 die Spielnummer), Feld-ID = Hallenfeld, bei mehreren Begegnungen je Begegnung ein Spielort, je Spiel eine Klasse mit dem Disziplinnamen („1.HD“), Runde = „Heim – Gast“, Verein = Mannschaftsname. Eine Seite mit unvollständiger Aufstellung bleibt leer: das Spiel ist dann nicht spielbereit und wird weder von Hand noch automatisch aufgerufen |
 | Feldvergabe | `feld_meldungen()`: Aufruf = Spiel läuft auf Feld n, Freigabe = Spiel wieder offen. Ein beendetes Spiel wird nicht wieder geöffnet |
 | Ergebnis | `ergebnis_meldung()`: Sätze, Sieger (`heim`/`gast`), Ausgang (`normal`, `kampflos`, `aufgabe`, `disqualifikation`) |
 | Punktestand | `punktestand_melden()` nach jedem Zyklus (seit v0.9.464): je laufendem Spiel der Stand vom Tablet, wenn er von dem abweicht, den badhub kennt |
-| Meldung | `POST {basis}/begegnung/spiel` trägt immer den ganzen Zustand eines Spiels. Die Antwort ist das neue Paket |
+| Meldung | `POST {basis}/begegnung/spiel?schema=2` trägt immer den ganzen Zustand eines Spiels, mit `mid` (bei Schema 1 `nr`). Die Antwort ist das neue Paket |
 
 ### Gleichzeitigkeit
 
@@ -75,7 +78,8 @@ Ein TV zeigt alle Spiele der Begegnung und den Gesamtstand, im Kopf die Vereinsl
 [court-monitor.md](../court-monitor.md)). `sicht_aus()` bildet das Paket auf eine `BegegnungSicht` ab: je Person nur
 der Name, nie Lizenznummer oder Personen-ID. Anders als `abbilden()` behält die Sicht eine Teilaufstellung. Das Paket
 trägt dafür `heim_verein_id` und `gast_verein_id` (badhub liefert sie seit dem 28.11.2026; ohne sie zeigt die Ansicht
-Initialen). `quelle::begegnung_sicht()` liefert die Sicht nur bei der Quelle Punktspiel.
+Initialen). `quelle::begegnung_sichten()` liefert die Sichten nur bei der Quelle Punktspiel — im Hallenspieltag je
+Begegnung eine (v0.9.476, dazu die Ansichten `/info/begegnung/<n>`, `/info/begegnungen/<n>,<m>`, `/info/spieltag`).
 
 ## Tests
 

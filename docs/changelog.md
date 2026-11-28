@@ -4,6 +4,17 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.476
+
+- **Mehrere Punktspiele in einer Halle (Hallenspieltag)** – legt ein Verein in Mein Badhub mehrere Heimspiele
+  desselben Tages zu einem Hallenspieltag zusammen, zählt **ein** bts-light alle: ein Kopplungscode, dieselben
+  Tablets, eine Turnierleitung. Jede Begegnung hat ihre festen Felder (z. B. 1–2 und 3–4); die Felder heißen wie in
+  der Halle, und ein Spiel lässt sich nur auf die Felder seiner Begegnung rufen. Monitore und Übersicht zeigen die
+  Begegnung wie eine Halle, die Spiele heißen „Heim 3 1.HD“. Neue Ansichten unter Court-Monitore, Gruppe
+  „Hallenspieltag“: eine bestimmte Begegnung (`/info/begegnung/2`), **zwei Begegnungen nebeneinander**
+  (`/info/begegnungen/1,2`) und **alle Begegnungen kompakt** (`/info/spieltag`). Läuft im Hallennetz und über die
+  Cloud, mit und ohne Windows-PC. Ein einzelnes Punktspiel und alle Turniere laufen wie bisher.
+
 ## v0.9.475
 
 - **Monitoransicht „Begegnung“ für Punktspiele** – ein TV zeigt die ganze Begegnung: im Kopf die

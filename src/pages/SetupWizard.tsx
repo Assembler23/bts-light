@@ -1787,7 +1787,11 @@ export function SetupWizard({
                   <p className="flex items-center gap-1.5 text-sm text-emerald-700">
                     <Check size={16} /> Gekoppelt mit „{punktspiel.name}"
                     {punktspielKopplung.kind === "ok" &&
-                      ` – ${punktspielKopplung.info.spiele} Spiele auf ${punktspielKopplung.info.felder} ${
+                      ` – ${
+                        punktspielKopplung.info.begegnungen > 1
+                          ? `${punktspielKopplung.info.begegnungen} Begegnungen, `
+                          : ""
+                      }${punktspielKopplung.info.spiele} Spiele auf ${punktspielKopplung.info.felder} ${
                         punktspielKopplung.info.felder === 1 ? "Feld" : "Feldern"
                       }`}
                   </p>

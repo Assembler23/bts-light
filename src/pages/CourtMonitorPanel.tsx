@@ -22,6 +22,7 @@ import {
   listCourtAds,
   monitorCommand,
   monitorComboDirs,
+  punktspielBegegnungen,
   monitorDevices,
   monitorTvSet,
   monitorTvStatus,
@@ -48,6 +49,7 @@ import type {
   MonitorDeviceInfo,
   MonitorTarget,
   TabletInfo,
+  PunktspielBegegnung,
 } from "../types";
 
 // ─── String ↔ MonitorTarget-Konvertierung fürs <select> ──────────────────
@@ -59,6 +61,9 @@ import type {
 //   "info_overview:<halle>"  → InfoOverview, fest auf eine Halle
 //   "info_preparation"       → MonitorTarget::InfoPreparation
 //   "info_begegnung"         → MonitorTarget::InfoBegegnung (nur Punktspiel)
+//   "info_begegnung_nr:<n>"  → InfoBegegnungNr (Hallenspieltag, ADR 0110)
+//   "info_begegnungen:<n>,<m>" → InfoBegegnungen (zwei nebeneinander)
+//   "info_spieltag"          → InfoSpieltag (alle Begegnungen kompakt)
 //   "info_winners"           → MonitorTarget::InfoWinners (ganzes Podium)
 //   "info_winners:1|2|3"     → InfoWinners, nur dieser Rang (ein TV je Platz)
 //   "ad_rotation"            → MonitorTarget::AdRotation
@@ -78,6 +83,8 @@ function targetToValue(t: MonitorTarget | null): string {
   if (t.kind === "ad_single") return `ad_single:${t.file}`;
   if (t.kind === "court_combo") return `combo:${t.court_ids.join(",")}`;
   if (t.kind === "info_spielfolge" && t.hall) return `info_spielfolge:${t.hall}`;
+  if (t.kind === "info_begegnung_nr") return `info_begegnung_nr:${t.position}`;
+  if (t.kind === "info_begegnungen") return `info_begegnungen:${t.positionen.join(",")}`;
   return t.kind;
 }
 
@@ -90,6 +97,19 @@ function valueToTarget(v: string): MonitorTarget | null {
   }
   if (v === "info_preparation") return { kind: "info_preparation" };
   if (v === "info_begegnung") return { kind: "info_begegnung" };
+  if (v === "info_spieltag") return { kind: "info_spieltag" };
+  if (v.startsWith("info_begegnung_nr:")) {
+    const position = Number(v.slice("info_begegnung_nr:".length));
+    if (position >= 1 && position <= 4) return { kind: "info_begegnung_nr", position };
+  }
+  if (v.startsWith("info_begegnungen:")) {
+    const positionen = v
+      .slice("info_begegnungen:".length)
+      .split(",")
+      .map((x) => Number(x))
+      .filter((n) => n >= 1 && n <= 4);
+    if (positionen.length > 0) return { kind: "info_begegnungen", positionen };
+  }
   if (v === "info_spielfolge") return { kind: "info_spielfolge" };
   if (v.startsWith("info_spielfolge:")) {
     const hall = v.slice("info_spielfolge:".length);
@@ -122,6 +142,29 @@ function valueToTarget(v: string): MonitorTarget | null {
     if (ids.length > 0) return { kind: "court_combo", court_ids: ids };
   }
   return null;
+}
+
+/** Feste Adressen der Begegnungs-Ansichten: mit einer Begegnung nur
+ *  `/info/begegnung`, im Hallenspieltag (ADR 0110) je Begegnung, je Paar
+ *  und „alle kompakt“. */
+export function spieltagPfade(
+  begegnungen: PunktspielBegegnung[],
+): { pfad: string; text: string }[] {
+  if (begegnungen.length < 2) return [{ pfad: "/info/begegnung", text: "Begegnung" }];
+  const pfade = begegnungen.map((b) => ({
+    pfad: `/info/begegnung/${b.position}`,
+    text: `Begegnung ${b.position} – ${b.name}`,
+  }));
+  begegnungen.forEach((a, i) =>
+    begegnungen.slice(i + 1).forEach((b) =>
+      pfade.push({
+        pfad: `/info/begegnungen/${a.position},${b.position}`,
+        text: `Begegnungen ${a.position} + ${b.position} nebeneinander`,
+      }),
+    ),
+  );
+  pfade.push({ pfad: "/info/spieltag", text: "Alle Begegnungen kompakt" });
+  return pfade;
 }
 
 // ─── Spielfolge-Anzeige (Spec spielfolge-anzeige) ────────────────────────
@@ -245,6 +288,8 @@ function groupDevicesForDisplay(
 export function CourtMonitorPanel({ config }: { config: AppConfig }) {
   const [devices, setDevices] = useState<MonitorDeviceInfo[]>([]);
   const [info, setInfo] = useState<TabletInfo | null>(null);
+  // Begegnungen des Hallenspieltags (ADR 0110) — leer ohne Punktspiel.
+  const [begegnungen, setBegegnungen] = useState<PunktspielBegegnung[]>([]);
   // Werbebild-Liste fuer das "Werbung"-optgroup. Polling im selben Takt
   // wie die Geraeteliste, damit das Dropdown sich live aktualisiert,
   // wenn der Operator parallel in den Einstellungen ein Bild
@@ -297,6 +342,11 @@ export function CourtMonitorPanel({ config }: { config: AppConfig }) {
       monitorComboDirs()
         .then((c) => {
           if (active) setComboDirs(c);
+        })
+        .catch(() => {});
+      punktspielBegegnungen()
+        .then((b) => {
+          if (active) setBegegnungen(b);
         })
         .catch(() => {});
     };
@@ -567,22 +617,29 @@ export function CourtMonitorPanel({ config }: { config: AppConfig }) {
             einem Bildschirm. Einem Monitor oben als „Begegnung (Punktspiel)"
             zuweisen oder die Adresse direkt am TV öffnen.
           </p>
-          {lanEnabled && (
-            <OverviewLinkRow
-              label="Hallennetz (LAN)"
-              kind="local"
-              url="http://bts-light.local:8088/info/begegnung"
-              openUrl="http://localhost:8088/info/begegnung"
-            />
-          )}
-          {cloudEnabled && info?.relay_base && (
-            <OverviewLinkRow
-              label="Internet (Cloud)"
-              kind="online"
-              url={`${info.relay_base}/info/begegnung`}
-              openUrl={`${info.relay_base}/info/begegnung`}
-            />
-          )}
+          {spieltagPfade(begegnungen).map(({ pfad, text }) => (
+            <div key={pfad} className="flex flex-col gap-1">
+              {begegnungen.length >= 2 && (
+                <span className="text-xs font-medium text-slate-600">{text}</span>
+              )}
+              {lanEnabled && (
+                <OverviewLinkRow
+                  label="Hallennetz (LAN)"
+                  kind="local"
+                  url={`http://bts-light.local:8088${pfad}`}
+                  openUrl={`http://localhost:8088${pfad}`}
+                />
+              )}
+              {cloudEnabled && info?.relay_base && (
+                <OverviewLinkRow
+                  label="Internet (Cloud)"
+                  kind="online"
+                  url={`${info.relay_base}${pfad}`}
+                  openUrl={`${info.relay_base}${pfad}`}
+                />
+              )}
+            </div>
+          ))}
         </section>
       )}
 
@@ -698,6 +755,7 @@ export function CourtMonitorPanel({ config }: { config: AppConfig }) {
                     ads={ads}
                     allHalls={allHalls}
                     punktspiel={config.quelle === "punktspiel"}
+                    begegnungen={begegnungen}
                     comboVertical={comboDirs.devices[d.id]}
                     comboLast={comboDirs.last}
                     onAssign={(target, comboVertical) =>
@@ -746,6 +804,7 @@ export function CourtMonitorPanel({ config }: { config: AppConfig }) {
                     ads={ads}
                     allHalls={allHalls}
                     punktspiel={config.quelle === "punktspiel"}
+                    begegnungen={begegnungen}
                     comboVertical={comboDirs.devices[d.id]}
                     comboLast={comboDirs.last}
                     onAssign={(target, comboVertical) =>
@@ -799,6 +858,7 @@ function DeviceRow({
   ads,
   allHalls,
   punktspiel,
+  begegnungen,
   comboVertical,
   comboLast,
   onAssign,
@@ -818,6 +878,9 @@ function DeviceRow({
   /** Turnierquelle ist ein Punktspiel — nur dann ist die Ansicht
    *  „Begegnung“ wählbar. */
   punktspiel: boolean;
+  /** Begegnungen des Hallenspieltags (ADR 0110); ab zwei gibt es die Ziele
+   *  „Begegnung n“, „zwei nebeneinander“ und „alle kompakt“. */
+  begegnungen: PunktspielBegegnung[];
   /** Kombi-Ausrichtung dieses Geräts (true = Felder nebeneinander).
    *  `undefined` = für dieses Gerät wurde noch nie eine gewählt. */
   comboVertical: boolean | undefined;
@@ -1020,16 +1083,39 @@ function DeviceRow({
           {/* Begegnung: nur bei einem Punktspiel wählbar. Steht ein Gerät
               noch vom letzten Spieltag darauf, bleibt die Zuweisung sichtbar
               (ausgegraut); der Bildschirm zeigt dann einen Hinweis. */}
-          {(punktspiel || device.target?.kind === "info_begegnung") && (
-            <option value="info_begegnung" disabled={!punktspiel}>
-              Begegnung (Punktspiel)
-            </option>
-          )}
+          {(punktspiel || device.target?.kind === "info_begegnung") &&
+            begegnungen.length < 2 && (
+              <option value="info_begegnung" disabled={!punktspiel}>
+                Begegnung (Punktspiel)
+              </option>
+            )}
           <option value="info_winners">Siegerehrung – ganzes Podium</option>
           <option value="info_winners:1">Siegerehrung – nur Platz 1</option>
           <option value="info_winners:2">Siegerehrung – nur Platz 2</option>
           <option value="info_winners:3">Siegerehrung – nur Platz 3</option>
         </optgroup>
+        {/* Hallenspieltag (ADR 0110): je Begegnung, je zwei nebeneinander,
+            alle kompakt. Erst ab zwei Begegnungen. */}
+        {punktspiel && begegnungen.length >= 2 && (
+          <optgroup label="Hallenspieltag">
+            {begegnungen.map((b) => (
+              <option key={`beg:${b.position}`} value={`info_begegnung_nr:${b.position}`}>
+                Begegnung {b.position} – {b.name}
+              </option>
+            ))}
+            {begegnungen.flatMap((a, i) =>
+              begegnungen.slice(i + 1).map((b) => (
+                <option
+                  key={`paar:${a.position},${b.position}`}
+                  value={`info_begegnungen:${a.position},${b.position}`}
+                >
+                  Begegnungen {a.position} + {b.position} nebeneinander
+                </option>
+              )),
+            )}
+            <option value="info_spieltag">Alle Begegnungen kompakt</option>
+          </optgroup>
+        )}
         {/* Spielfolge: laufende + kommende Spiele (nur LAN — im Cloud zeigt
             das Gerät die Kopplungsseite). */}
         <optgroup label="Spielfolge (nur LAN)">

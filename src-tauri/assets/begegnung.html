@@ -138,7 +138,12 @@ body.inaktiv #hinweis { display: flex; }
 
   // Basis-Pfad aus dem eigenen URL: LAN "/", Cloud "/bts-relay/{ns}/". Alle
   // Abrufe laufen darüber, damit sie in der Cloud unter dem Namespace landen.
-  var BASE = location.pathname.replace(/info\/begegnung\/?$/, '');
+  // Im Hallenspieltag (ADR 0110) steht die Position der Begegnung dahinter:
+  // `/info/begegnung/2`; ohne Nummer gilt Position 1.
+  var PFAD = /info\/begegnung(?:\/([1-9]))?\/?$/;
+  var treffer = location.pathname.match(PFAD);
+  var POSITION = treffer && treffer[1] ? treffer[1] : '';
+  var BASE = location.pathname.replace(PFAD, '');
 
   var rotate = (params.get('rotate') || '0').replace(/[^0-9]/g, '');
   if (rotate === '90' || rotate === '180' || rotate === '270') {
@@ -390,9 +395,10 @@ body.inaktiv #hinweis { display: flex; }
   // dass die Seite an einem eigenen Push-Kanal hängt.
   var POLL_OK_MS = 1000, POLL_FAIL_MS = 3000;
   function stateUrl() {
-    return deviceId
-      ? BASE + 'info/begegnung/state?device=' + encodeURIComponent(deviceId)
-      : BASE + 'info/begegnung/state';
+    var teile = [];
+    if (POSITION) teile.push('pos=' + POSITION);
+    if (deviceId) teile.push('device=' + encodeURIComponent(deviceId));
+    return BASE + 'info/begegnung/state' + (teile.length ? '?' + teile.join('&') : '');
   }
   // Frist des Stand-Abrufs: Kopfzeilen 5 s, Rumpf danach 15 s.
   // **Inline-Kopie von `src/io/abrufFrist.mjs`** — dort die kanonische

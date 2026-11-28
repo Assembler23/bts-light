@@ -37,6 +37,13 @@ pub const MAX_BEGEGNUNG_PUNKTE: i64 = 99;
 pub const MAX_BEGEGNUNG_NUMMER: i64 = 999;
 /// Sätze je Spiel.
 pub const MAX_BEGEGNUNG_SAETZE: usize = 5;
+/// Höchstzahl der Begegnungen eines Hallenspieltags (badhub ADR-0102,
+/// bts-light ADR 0110). So viele Sichten trägt ein Frame höchstens.
+pub const MAX_BEGEGNUNGEN: usize = 4;
+
+fn ist_null(n: &u8) -> bool {
+    *n == 0
+}
 
 // ── Satzregeln ──────────────────────────────────────────────────────────────
 
@@ -110,6 +117,10 @@ pub enum BegegnungStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BegegnungSicht {
+    /// Position der Begegnung im Hallenspieltag (1–4, ADR 0110). 0 = nicht
+    /// angegeben (Host vor dem Hallenspieltag) — dann gilt die Reihenfolge.
+    #[serde(default, skip_serializing_if = "ist_null")]
+    pub position: u8,
     #[serde(default)]
     pub heim: String,
     #[serde(default)]
@@ -264,6 +275,9 @@ pub struct BegegnungStand {
 #[serde(rename_all = "camelCase")]
 pub struct BegegnungAnzeige {
     pub aktiv: bool,
+    /// Position im Hallenspieltag (ADR 0110), 0 = nicht angegeben.
+    #[serde(default, skip_serializing_if = "ist_null")]
+    pub position: u8,
     pub heim: String,
     pub gast: String,
     pub staffel: String,
@@ -362,6 +376,7 @@ pub fn begegnung_anzeige(
             .all(|z| z.zustand == BegegnungZustand::Beendet);
     BegegnungAnzeige {
         aktiv: true,
+        position: sicht.position,
         heim: sicht.heim.clone(),
         gast: sicht.gast.clone(),
         staffel: sicht.staffel.clone(),
@@ -370,6 +385,68 @@ pub fn begegnung_anzeige(
         spiele,
         stand,
         endstand,
+    }
+}
+
+// ── Hallenspieltag (ADR 0110) ───────────────────────────────────────────────
+
+/// Deckelt die Sichten eines Hallenspieltags: höchstens [`MAX_BEGEGNUNGEN`],
+/// jede einzeln wie [`BegegnungSicht::deckeln`]; eine Sicht, die danach nicht
+/// unter [`MAX_BEGEGNUNG_LEN`] passt, fällt weg. Liefert, ob etwas wegfiel.
+pub fn sichten_deckeln(sichten: &mut Vec<BegegnungSicht>) -> bool {
+    let vorher = sichten.len();
+    sichten.truncate(MAX_BEGEGNUNGEN);
+    for s in sichten.iter_mut() {
+        s.deckeln();
+    }
+    sichten.retain(BegegnungSicht::passt);
+    sichten.len() != vorher
+}
+
+/// Die Sicht an Position `position` (1-basiert). Tragen die Sichten keine
+/// Position (Host vor dem Hallenspieltag), zählt die Reihenfolge.
+pub fn sicht_an(sichten: &[BegegnungSicht], position: u8) -> Option<&BegegnungSicht> {
+    if position == 0 {
+        return None;
+    }
+    sichten.iter().find(|s| s.position == position).or_else(|| {
+        sichten
+            .get(usize::from(position) - 1)
+            .filter(|s| s.position == 0)
+    })
+}
+
+/// Was die Seiten `/info/begegnungen/<n>,<m>` und `/info/spieltag` zeigen:
+/// die Anzeigen aller Begegnungen des Spieltags in Positionsreihenfolge.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpieltagAnzeige {
+    pub aktiv: bool,
+    pub begegnungen: Vec<BegegnungAnzeige>,
+}
+
+/// Baut die Anzeige aller Begegnungen — je Begegnung dieselbe Rechnung wie
+/// [`begegnung_anzeige`]. `live` wie dort: Die Match-IDs sind im Spieltag
+/// eindeutig (`position × 100 + nr`), ein Feld gehört genau einem Spiel.
+pub fn spieltag_anzeige(
+    sichten: &[BegegnungSicht],
+    live: impl Fn(i64) -> Option<BegegnungLive>,
+) -> SpieltagAnzeige {
+    let mut begegnungen: Vec<BegegnungAnzeige> = sichten
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mut a = begegnung_anzeige(Some(s), &live);
+            if a.position == 0 {
+                a.position = u8::try_from(i + 1).unwrap_or(u8::MAX);
+            }
+            a
+        })
+        .collect();
+    begegnungen.sort_by_key(|a| a.position);
+    SpieltagAnzeige {
+        aktiv: !begegnungen.is_empty(),
+        begegnungen,
     }
 }
 
@@ -404,6 +481,7 @@ mod tests {
 
     fn sicht(spiele: Vec<BegegnungZeile>) -> BegegnungSicht {
         BegegnungSicht {
+            position: 0,
             heim: "TV Heim 2".into(),
             gast: "SV Gast 1".into(),
             staffel: "Bezirksklasse A".into(),
@@ -667,5 +745,82 @@ mod tests {
         assert!(!spiel_entschieden(&[(21, 10), (15, 21)], 3, 21, 30));
         assert!(!spiel_entschieden(&[(21, 10), (21, 15)], 3, 0, 0));
         assert!(!spiel_entschieden(&[(21, 10), (15, 3)], 3, 21, 30));
+    }
+
+    // ── Hallenspieltag (ADR 0110) ──
+
+    fn an(position: u8, heim: &str, spiele: Vec<BegegnungZeile>) -> BegegnungSicht {
+        BegegnungSicht {
+            position,
+            heim: heim.into(),
+            ..sicht(spiele)
+        }
+    }
+
+    #[test]
+    fn sicht_an_findet_die_position_und_sonst_die_reihenfolge() {
+        let mit = vec![an(2, "B", vec![]), an(1, "A", vec![])];
+        assert_eq!(sicht_an(&mit, 1).unwrap().heim, "A");
+        assert_eq!(sicht_an(&mit, 2).unwrap().heim, "B");
+        assert!(sicht_an(&mit, 3).is_none());
+        assert!(sicht_an(&mit, 0).is_none());
+        // Host vor dem Hallenspieltag: keine Position, die Reihenfolge zählt.
+        let ohne = vec![an(0, "A", vec![])];
+        assert_eq!(sicht_an(&ohne, 1).unwrap().heim, "A");
+        assert!(sicht_an(&ohne, 2).is_none());
+    }
+
+    #[test]
+    fn spieltag_anzeige_rechnet_je_begegnung_und_ordnet_nach_position() {
+        let mut l1 = zeile(101, BegegnungStatus::Laeuft);
+        l1.feld = Some(1);
+        let mut l2 = zeile(201, BegegnungStatus::Laeuft);
+        l2.feld = Some(3);
+        let sichten = vec![
+            an(
+                2,
+                "B",
+                vec![
+                    l2,
+                    beendet(202, Some(BegegnungSeite::Gast), &[(10, 21), (12, 21)]),
+                ],
+            ),
+            an(1, "A", vec![l1]),
+        ];
+        let a = spieltag_anzeige(&sichten, |mid| {
+            (mid == 201).then(|| BegegnungLive {
+                feld: Some(3),
+                saetze: vec![s(5, 3)],
+            })
+        });
+        assert!(a.aktiv);
+        assert_eq!(
+            a.begegnungen.iter().map(|b| b.position).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(a.begegnungen[0].heim, "A");
+        assert_eq!(a.begegnungen[1].stand.gast.spiele, 1);
+        // Der Live-Stand landet nur in der Zeile seiner Match-ID.
+        assert_eq!(a.begegnungen[1].spiele[0].saetze, vec![s(5, 3)]);
+        assert!(a.begegnungen[0].spiele[0].saetze.is_empty());
+        assert!(!spieltag_anzeige(&[], kein_live).aktiv);
+    }
+
+    #[test]
+    fn sichten_deckeln_kappt_auf_vier_und_wirft_zu_grosse_weg() {
+        let mut v: Vec<BegegnungSicht> = (1..=6).map(|i| an(i, "X", vec![])).collect();
+        assert!(sichten_deckeln(&mut v));
+        assert_eq!(v.len(), MAX_BEGEGNUNGEN);
+        let mut klein = vec![an(1, "X", vec![])];
+        assert!(!sichten_deckeln(&mut klein));
+    }
+
+    #[test]
+    fn position_bleibt_aus_der_alten_form_heraus() {
+        // Ohne Position sieht die Sicht aus wie vor dem Hallenspieltag.
+        let text = serde_json::to_string(&an(0, "A", vec![])).unwrap();
+        assert!(!text.contains("position"));
+        let text = serde_json::to_string(&an(2, "A", vec![])).unwrap();
+        assert!(text.contains("\"position\":2"));
     }
 }

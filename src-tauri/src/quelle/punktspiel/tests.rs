@@ -16,6 +16,7 @@ fn person(id: i64, vor: &str, nach: &str, lizenz: Option<&str>) -> PaketPerson {
 
 fn spiel(nr: i64, disziplin: &str, art: &str) -> PaketSpiel {
     PaketSpiel {
+        mid: nr,
         nr,
         disziplin: disziplin.into(),
         art: art.into(),
@@ -41,9 +42,17 @@ fn paket() -> Paket {
     let mut he = spiel(2, "1.HE", "single");
     he.heim = vec![person(11, "Hans", "Heim", Some("01-000011"))];
     he.gast = vec![person(21, "Gerd", "Gast", None)];
+    // Ein Paket wie aus Schema 1 (eine Begegnung, Match-ID = Spielnummer).
     Paket {
-        schema: SCHEMA,
-        begegnung: PaketBegegnung {
+        schema: 1,
+        spieltag: PaketSpieltag {
+            uuid: UUID.into(),
+            name: "TV Heim 1 – SV Gast 1".into(),
+        },
+        felder: 2,
+        zaehlweise: "3x21".into(),
+        begegnungen: vec![PaketBegegnung {
+            position: 1,
             uuid: UUID.into(),
             name: "TV Heim 1 – SV Gast 1".into(),
             heim: "TV Heim 1".into(),
@@ -51,10 +60,12 @@ fn paket() -> Paket {
             staffel: "Landesliga".into(),
             heim_verein_id: Some(17),
             gast_verein_id: None,
-        },
-        felder: 2,
-        zaehlweise: "3x21".into(),
-        spiele: vec![hd, he, spiel(3, "OD", "double"), spiel(4, "DE", "single")],
+            feld_von: 1,
+            felder: 2,
+            steuerbar: true,
+            spiele: vec![hd, he, spiel(3, "OD", "double"), spiel(4, "DE", "single")],
+        }],
+        alt: true,
     }
 }
 
@@ -72,16 +83,20 @@ fn paket_aus_badhub_json() {
         "etag":"abc"}"#;
     let p = paket_lesen(json.as_bytes()).expect("Paket lesbar");
     assert_eq!(p.felder, 3);
-    assert_eq!(p.spiele[0].saetze, vec![(21, 15), (3, 4)]);
-    assert_eq!(p.spiele[0].heim[0].lizenz.as_deref(), Some("01-1"));
+    assert_eq!(p.begegnungen[0].spiele[0].saetze, vec![(21, 15), (3, 4)]);
+    assert_eq!(
+        p.begegnungen[0].spiele[0].heim[0].lizenz.as_deref(),
+        Some("01-1")
+    );
     // unbekannte Felder (verband, datum …) stören nicht
-    assert_eq!(p.begegnung.staffel, "LL");
+    assert_eq!(p.begegnungen[0].staffel, "LL");
 }
 
 #[test]
 fn fremdes_schema_und_unsinnige_felderzahl_werden_abgelehnt() {
     let mut p = paket();
-    p.schema = 2;
+    p.schema = 3;
+    p.alt = false;
     assert!(p.pruefen().unwrap_err().contains("aktualisieren"));
     let mut p = paket();
     p.felder = 0;
@@ -143,17 +158,17 @@ fn abbildung_spieler_verein_lizenz_und_offene_plaetze() {
 #[test]
 fn abbildung_laufendes_und_beendetes_spiel() {
     let mut p = paket();
-    p.spiele[0].status = "laeuft".into();
-    p.spiele[0].feld = Some(2);
-    p.spiele[0].saetze = vec![(11, 7)];
-    p.spiele[1].status = "beendet".into();
-    p.spiele[1].feld = Some(1);
-    p.spiele[1].saetze = vec![(21, 10), (21, 12)];
-    p.spiele[1].sieger = Some("gast".into());
-    p.spiele[1].ausgang = "aufgabe".into();
+    p.begegnungen[0].spiele[0].status = "laeuft".into();
+    p.begegnungen[0].spiele[0].feld = Some(2);
+    p.begegnungen[0].spiele[0].saetze = vec![(11, 7)];
+    p.begegnungen[0].spiele[1].status = "beendet".into();
+    p.begegnungen[0].spiele[1].feld = Some(1);
+    p.begegnungen[0].spiele[1].saetze = vec![(21, 10), (21, 12)];
+    p.begegnungen[0].spiele[1].sieger = Some("gast".into());
+    p.begegnungen[0].spiele[1].ausgang = "aufgabe".into();
     // läuft, aber auf einem Feld, das es nicht gibt: nicht auf einem Feld zeigen
-    p.spiele[2].status = "laeuft".into();
-    p.spiele[2].feld = Some(9);
+    p.begegnungen[0].spiele[2].status = "laeuft".into();
+    p.begegnungen[0].spiele[2].feld = Some(9);
     let s = abbilden(&p);
     assert_eq!(s.matches[0].status, MatchStatus::OnCourt);
     assert_eq!(
@@ -189,20 +204,20 @@ fn feldvergabe_aufruf_freigabe_und_wechsel() {
     // Aufruf
     let m = feld_meldungen(&p, &[zuweisung(1, Some(2))]);
     assert_eq!(m.len(), 1);
-    assert_eq!((m[0].nr, m[0].status, m[0].feld), (2, "laeuft", Some(1)));
+    assert_eq!((m[0].mid, m[0].status, m[0].feld), (2, "laeuft", Some(1)));
     // schon dort: nichts zu melden
-    p.spiele[1].status = "laeuft".into();
-    p.spiele[1].feld = Some(1);
+    p.begegnungen[0].spiele[1].status = "laeuft".into();
+    p.begegnungen[0].spiele[1].feld = Some(1);
     assert!(feld_meldungen(&p, &[zuweisung(1, Some(2))]).is_empty());
     // Freigabe: wieder offen
     let m = feld_meldungen(&p, &[zuweisung(1, None)]);
-    assert_eq!((m[0].nr, m[0].status, m[0].feld), (2, "offen", None));
+    assert_eq!((m[0].mid, m[0].status, m[0].feld), (2, "offen", None));
     // Feldwechsel 1 → 2 in einem Zug: nur der Aufruf, kein „offen“ dazwischen
     let m = feld_meldungen(&p, &[zuweisung(1, None), zuweisung(2, Some(2))]);
     assert_eq!(m.len(), 1);
     assert_eq!((m[0].status, m[0].feld), ("laeuft", Some(2)));
     // Freigabe eines Felds ohne laufendes Spiel und Aufruf eines beendeten oder unbekannten Spiels: nichts
-    p.spiele[1].status = "beendet".into();
+    p.begegnungen[0].spiele[1].status = "beendet".into();
     assert!(feld_meldungen(
         &p,
         &[
@@ -234,21 +249,33 @@ fn update(id: i64, team1_won: bool, score_status: i64) -> proto::MatchUpdate {
 
 #[test]
 fn ergebnis_als_meldung() {
-    let m = ergebnis_meldung(&update(2, true, 0));
+    let m = ergebnis_meldung(&paket(), &update(2, true, 0));
     assert_eq!(
-        (m.nr, m.status, m.feld, m.sieger, m.ausgang),
+        (m.mid, m.status, m.feld, m.sieger, m.ausgang),
         (2, "beendet", None, Some("heim"), "normal")
     );
     assert_eq!(m.saetze, vec![[21, 15], [19, 21], [21, 18]]);
-    assert_eq!(ergebnis_meldung(&update(2, false, 2)).sieger, Some("gast"));
-    assert_eq!(ergebnis_meldung(&update(2, false, 2)).ausgang, "aufgabe");
-    assert_eq!(ergebnis_meldung(&update(2, true, 1)).ausgang, "kampflos");
     assert_eq!(
-        ergebnis_meldung(&update(2, true, 3)).ausgang,
+        ergebnis_meldung(&paket(), &update(2, false, 2)).sieger,
+        Some("gast")
+    );
+    assert_eq!(
+        ergebnis_meldung(&paket(), &update(2, false, 2)).ausgang,
+        "aufgabe"
+    );
+    assert_eq!(
+        ergebnis_meldung(&paket(), &update(2, true, 1)).ausgang,
+        "kampflos"
+    );
+    assert_eq!(
+        ergebnis_meldung(&paket(), &update(2, true, 3)).ausgang,
         "disqualifikation"
     );
-    assert_eq!(ergebnis_meldung(&update(2, true, 9)).ausgang, "normal");
-    let json = serde_json::to_value(ergebnis_meldung(&update(2, true, 0))).unwrap();
+    assert_eq!(
+        ergebnis_meldung(&paket(), &update(2, true, 9)).ausgang,
+        "normal"
+    );
+    let json = serde_json::to_value(ergebnis_meldung(&paket(), &update(2, true, 0))).unwrap();
     assert_eq!(json["saetze"][1], serde_json::json!([19, 21]));
     assert_eq!(json["feld"], serde_json::Value::Null);
 }
@@ -256,11 +283,11 @@ fn ergebnis_als_meldung() {
 #[test]
 fn punktestand_nur_bei_abweichung_und_nur_fuer_laufende_spiele() {
     let mut p = paket();
-    p.spiele[0].status = "laeuft".into();
-    p.spiele[0].feld = Some(1);
-    p.spiele[0].saetze = vec![(3, 2)];
-    p.spiele[1].status = "laeuft".into();
-    p.spiele[1].feld = Some(2);
+    p.begegnungen[0].spiele[0].status = "laeuft".into();
+    p.begegnungen[0].spiele[0].feld = Some(1);
+    p.begegnungen[0].spiele[0].saetze = vec![(3, 2)];
+    p.begegnungen[0].spiele[1].status = "laeuft".into();
+    p.begegnungen[0].spiele[1].feld = Some(2);
     // Feld 1: neuer Stand; Feld 2: Tablet zeigt ein anderes Spiel (Feld gerade neu belegt)
     let m = punktestand_meldungen(&p, |feld| match feld {
         1 => Some((1, vec![(21, 15), (4, 4)])),
@@ -268,14 +295,14 @@ fn punktestand_nur_bei_abweichung_und_nur_fuer_laufende_spiele() {
         _ => None,
     });
     assert_eq!(m.len(), 1);
-    assert_eq!((m[0].nr, m[0].status, m[0].feld), (1, "laeuft", Some(1)));
+    assert_eq!((m[0].mid, m[0].status, m[0].feld), (1, "laeuft", Some(1)));
     assert_eq!(m[0].saetze, vec![[21, 15], [4, 4]]);
     // gleicher Stand, noch kein Punkt, kein Tablet: nichts zu melden
     assert!(punktestand_meldungen(&p, |f| (f == 1).then(|| (1, vec![(3, 2)]))).is_empty());
     assert!(punktestand_meldungen(&p, |f| (f == 1).then(|| (1, Vec::new()))).is_empty());
     assert!(punktestand_meldungen(&p, |_| None).is_empty());
     // beendetes Spiel: der Punktestand überschreibt kein Ergebnis
-    p.spiele[0].status = "beendet".into();
+    p.begegnungen[0].spiele[0].status = "beendet".into();
     assert!(punktestand_meldungen(&p, |_| Some((1, vec![(9, 9)]))).is_empty());
 }
 
@@ -316,6 +343,27 @@ fn paket_json() -> serde_json::Value {
             {"nr": 2, "disziplin": "1.HE", "art": "single", "heim": [{"id": 11, "name": "Hans Heim", "vorname": "Hans", "nachname": "Heim", "lizenz": null}],
              "gast": [{"id": 21, "name": "Gerd Gast", "vorname": "Gerd", "nachname": "Gast", "lizenz": null}],
              "feld": null, "status": "offen", "saetze": [], "sieger": null, "ausgang": "normal"}
+        ]
+    })
+}
+
+/// Schema 2: zwei Begegnungen, Felder 1–2 und 3–4, unter der gekoppelten Kennung.
+fn spieltag_json() -> serde_json::Value {
+    serde_json::json!({
+        "schema": 2,
+        "spieltag": {"uuid": UUID, "name": "TV Heim · 29.11.2026"},
+        "felder": 4, "zaehlweise": "3x21",
+        "begegnungen": [
+            {"position": 1, "uuid": "11111111-1111-4111-8111-111111111111", "name": "TV Heim 1 – SV Gast 1", "heim": "TV Heim 1", "gast": "SV Gast 1",
+             "feld_von": 1, "felder": 2, "steuerbar": true,
+             "spiele": [{"mid": 101, "nr": 1, "disziplin": "1.HE", "art": "single",
+                 "heim": [{"id": 11, "name": "Hans Heim"}], "gast": [{"id": 21, "name": "Gerd Gast"}],
+                 "feld": null, "status": "offen", "saetze": [], "sieger": null, "ausgang": "normal"}]},
+            {"position": 2, "uuid": "22222222-2222-4222-8222-222222222222", "name": "TV Heim 3 – BC Gast 2", "heim": "TV Heim 3", "gast": "BC Gast 2",
+             "feld_von": 3, "felder": 2, "steuerbar": true,
+             "spiele": [{"mid": 201, "nr": 1, "disziplin": "1.HE", "art": "single",
+                 "heim": [{"id": 12, "name": "Hugo Haus"}], "gast": [{"id": 22, "name": "Bert Bach"}],
+                 "feld": null, "status": "offen", "saetze": [], "sieger": null, "ausgang": "normal"}]}
         ]
     })
 }
@@ -378,8 +426,25 @@ async fn attrappe_starten(a: Arc<Attrappe>) -> String {
         }
         a.meldungen.lock().unwrap().push(m.clone());
         let mut p = a.paket.lock().unwrap();
-        for s in p["spiele"].as_array_mut().unwrap() {
-            if s["nr"] == m["nr"] {
+        // Schema 2 (Hallenspieltag): Spiele je Begegnung, Schlüssel `mid`.
+        let (schluessel, spiele): (&str, Vec<&mut serde_json::Value>) = if m.get("mid").is_some() {
+            (
+                "mid",
+                p["begegnungen"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .flat_map(|b| b["spiele"].as_array_mut().unwrap().iter_mut())
+                    .collect(),
+            )
+        } else {
+            (
+                "nr",
+                p["spiele"].as_array_mut().unwrap().iter_mut().collect(),
+            )
+        };
+        for s in spiele {
+            if s[schluessel] == m[schluessel] {
                 for k in ["status", "feld", "saetze", "sieger", "ausgang"] {
                     s[k] = m[k].clone();
                 }
@@ -534,18 +599,48 @@ async fn koppeln_lesen_melden_und_fehler() {
         .expect("Meldung dazwischen");
     uebernehmen(alt.clone(), Some("\"alt\"".into()), Some(von));
     assert_eq!(
-        paket_kopie().unwrap().spiele[0].status,
+        paket_kopie().unwrap().begegnungen[0].spiele[0].status,
         "laeuft",
         "der neuere Stand aus der Meldung bleibt"
     );
     // ein Paket einer anderen Begegnung wird nie übernommen
     let mut fremd = alt;
-    fremd.begegnung.uuid = "ffffffff-ffff-4fff-8fff-ffffffffffff".into();
-    fremd.begegnung.name = "Fremd".into();
+    fremd.spieltag.uuid = "ffffffff-ffff-4fff-8fff-ffffffffffff".into();
+    fremd.begegnungen[0].name = "Fremd".into();
     uebernehmen(fremd, None, None);
     assert_eq!(
-        paket_kopie().unwrap().begegnung.name,
+        paket_kopie().unwrap().begegnungen[0].name,
         "TV Heim 1 – SV Gast 1"
+    );
+
+    // Hallenspieltag (Schema 2): badhub liefert zwei Begegnungen unter der
+    // Kennung, die schon gekoppelt ist (Bestands-Spieltag behält die uuid).
+    *a.paket.lock().unwrap() = spieltag_json();
+    let s = stand().await.expect("Stand des Spieltags");
+    assert_eq!(s.locations.len(), 2, "jede Begegnung ein Spielort");
+    assert_eq!(
+        s.matches.iter().map(|m| m.id).collect::<Vec<_>>(),
+        vec![101, 201]
+    );
+    feld_vergabe(&[zuweisung(3, Some(201))])
+        .await
+        .expect("Feld der zweiten Begegnung");
+    assert_eq!(
+        a.meldungen.lock().unwrap().last().unwrap(),
+        &serde_json::json!({"mid": 201, "status": "laeuft", "feld": 3, "saetze": [], "sieger": null, "ausgang": "normal"})
+    );
+    let s = stand().await.unwrap();
+    assert_eq!(s.matches[1].court_id, Some(3));
+    // Feld 1 gehört der ersten Begegnung: nichts geht hinaus, die Turnierleitung liest den Grund.
+    let vorher = a.meldungen.lock().unwrap().len();
+    let fehler = feld_vergabe(&[zuweisung(1, Some(101)), zuweisung(2, Some(201))])
+        .await
+        .unwrap_err();
+    assert!(fehler.contains("gehört auf die Felder 3–4"), "{fehler}");
+    assert_eq!(
+        a.meldungen.lock().unwrap().len(),
+        vorher + 1,
+        "nur der erlaubte Aufruf"
     );
 
     // Kopplung mit Klartext-Adresse in der Konfiguration (von Hand geändert): nicht laden
@@ -578,11 +673,11 @@ fn sicht_zeigt_alle_spiele_in_spielreihenfolge_mit_teilaufstellung() {
     let mut p = paket();
     // Durcheinander geliefert: Die Sicht ordnet nicht um, das Paket kommt
     // von badhub in Spielreihenfolge. Hier zählt, dass nichts verloren geht.
-    p.spiele[1].status = "beendet".into();
-    p.spiele[1].saetze = vec![(21, 15), (21, 12)];
-    p.spiele[1].sieger = Some("heim".into());
-    p.spiele[1].ausgang = "kampflos".into();
-    let s = sicht_aus(&p);
+    p.begegnungen[0].spiele[1].status = "beendet".into();
+    p.begegnungen[0].spiele[1].saetze = vec![(21, 15), (21, 12)];
+    p.begegnungen[0].spiele[1].sieger = Some("heim".into());
+    p.begegnungen[0].spiele[1].ausgang = "kampflos".into();
+    let s = sicht_aus(&p, &p.begegnungen[0]);
     assert_eq!(
         (s.heim.as_str(), s.gast.as_str()),
         ("TV Heim 1", "SV Gast 1")
@@ -615,16 +710,16 @@ fn sicht_zeigt_alle_spiele_in_spielreihenfolge_mit_teilaufstellung() {
 fn sicht_status_und_sieger_wie_im_snapshot() {
     let mut p = paket();
     // „läuft“ auf einem Feld, das es nicht gibt → offen (wie `abbilden`).
-    p.spiele[0].status = "laeuft".into();
-    p.spiele[0].feld = Some(7);
-    p.spiele[0].saetze = vec![(5, 3)];
+    p.begegnungen[0].spiele[0].status = "laeuft".into();
+    p.begegnungen[0].spiele[0].feld = Some(7);
+    p.begegnungen[0].spiele[0].saetze = vec![(5, 3)];
     // „läuft“ auf Feld 2 mit Sieger-Angabe → Sieger erst mit „beendet“.
-    p.spiele[1].status = "laeuft".into();
-    p.spiele[1].feld = Some(2);
-    p.spiele[1].saetze = vec![(11, 9)];
-    p.spiele[1].sieger = Some("gast".into());
-    p.spiele[1].ausgang = "aufgabe".into();
-    let s = sicht_aus(&p);
+    p.begegnungen[0].spiele[1].status = "laeuft".into();
+    p.begegnungen[0].spiele[1].feld = Some(2);
+    p.begegnungen[0].spiele[1].saetze = vec![(11, 9)];
+    p.begegnungen[0].spiele[1].sieger = Some("gast".into());
+    p.begegnungen[0].spiele[1].ausgang = "aufgabe".into();
+    let s = sicht_aus(&p, &p.begegnungen[0]);
     assert_eq!(s.spiele[0].status, relay_proto::BegegnungStatus::Offen);
     assert!(s.spiele[0].saetze.is_empty() && s.spiele[0].feld.is_none());
     assert_eq!(s.spiele[1].status, relay_proto::BegegnungStatus::Laeuft);
@@ -639,8 +734,8 @@ fn sicht_status_und_sieger_wie_im_snapshot() {
 #[test]
 fn sicht_traegt_weder_lizenz_noch_personen_id() {
     let mut p = paket();
-    p.spiele[0].heim[0].id = 987_654_321;
-    let text = serde_json::to_string(&sicht_aus(&p)).unwrap();
+    p.begegnungen[0].spiele[0].heim[0].id = 987_654_321;
+    let text = serde_json::to_string(&sicht_aus(&p, &p.begegnungen[0])).unwrap();
     assert!(text.contains("Hans Heim"));
     for verboten in [
         "01-000011",
@@ -653,17 +748,17 @@ fn sicht_traegt_weder_lizenz_noch_personen_id() {
         assert!(!text.contains(verboten), "{verboten} in der Sicht");
     }
     // Anonymisierte Personen reisen unverändert durch.
-    p.spiele[1].heim = vec![person(5, "", "***", None)];
-    p.spiele[1].heim[0].name = "***".into();
-    assert_eq!(sicht_aus(&p).spiele[1].heim, vec!["***"]);
+    p.begegnungen[0].spiele[1].heim = vec![person(5, "", "***", None)];
+    p.begegnungen[0].spiele[1].heim[0].name = "***".into();
+    assert_eq!(sicht_aus(&p, &p.begegnungen[0]).spiele[1].heim, vec!["***"]);
 }
 
 #[test]
 fn sicht_deckelt_wie_der_relay() {
     let mut p = paket();
-    p.spiele = (1..=30).map(|nr| spiel(nr, "1.HE", "single")).collect();
-    p.begegnung.heim = "x".repeat(500);
-    let s = sicht_aus(&p);
+    p.begegnungen[0].spiele = (1..=30).map(|nr| spiel(nr, "1.HE", "single")).collect();
+    p.begegnungen[0].heim = "x".repeat(500);
+    let s = sicht_aus(&p, &p.begegnungen[0]);
     assert_eq!(s.spiele.len(), relay_proto::MAX_BEGEGNUNG_SPIELE);
     assert_eq!(s.heim.chars().count(), 80);
     assert!(s.passt());
@@ -675,17 +770,23 @@ fn paket_mit_und_ohne_vereins_ids() {
         "felder":2,"zaehlweise":"3x21","spiele":[]}"#;
     let p = paket_lesen(ohne.as_bytes()).expect("altes Paket bleibt lesbar");
     assert_eq!(
-        (p.begegnung.heim_verein_id, p.begegnung.gast_verein_id),
+        (
+            p.begegnungen[0].heim_verein_id,
+            p.begegnungen[0].gast_verein_id
+        ),
         (None, None)
     );
     let mit = r#"{"schema":1,"begegnung":{"uuid":"0f3a1c2e-7b4d-4c1a-9e2f-5a6b7c8d9e0f","name":"A – B","heim":"A","gast":"B",
         "heim_verein_id":17,"gast_verein_id":null},"felder":2,"zaehlweise":"3x21","spiele":[]}"#;
     let p = paket_lesen(mit.as_bytes()).expect("Paket mit IDs lesbar");
     assert_eq!(
-        (p.begegnung.heim_verein_id, p.begegnung.gast_verein_id),
+        (
+            p.begegnungen[0].heim_verein_id,
+            p.begegnungen[0].gast_verein_id
+        ),
         (Some(17), None)
     );
-    assert_eq!(sicht_aus(&p).heim_verein_id, Some(17));
+    assert_eq!(sicht_aus(&p, &p.begegnungen[0]).heim_verein_id, Some(17));
 }
 
 /// Eine Vereins-ID in unerwarteter Form kostet nur das Logo, nie das Paket.
@@ -706,7 +807,165 @@ fn unlesbare_vereins_id_legt_das_paket_nicht_lahm() {
             "heim_verein_id":{roh},"gast_verein_id":23}},"felder":2,"zaehlweise":"3x21","spiele":[]}}"#
         );
         let p = paket_lesen(json.as_bytes()).unwrap_or_else(|e| panic!("{roh}: {e:?}"));
-        assert_eq!(p.begegnung.heim_verein_id, None, "{roh}");
-        assert_eq!(p.begegnung.gast_verein_id, Some(23), "{roh}");
+        assert_eq!(p.begegnungen[0].heim_verein_id, None, "{roh}");
+        assert_eq!(p.begegnungen[0].gast_verein_id, Some(23), "{roh}");
     }
+}
+
+// ── Hallenspieltag (badhub ADR-0102, bts-light ADR 0110) ────────────────────
+
+fn spieltag() -> Paket {
+    paket_lesen(spieltag_json().to_string().as_bytes()).expect("Spieltag lesbar")
+}
+
+#[test]
+fn schema_2_wird_gelesen_und_ergaenzt() {
+    let p = spieltag();
+    assert!(!p.alt && p.mehrere());
+    assert_eq!(p.kennung(), UUID);
+    assert_eq!(p.felder, 4);
+    assert_eq!((p.begegnungen[1].feld_von, p.begegnungen[1].felder), (3, 2));
+    // `mid` und Position ergänzt, wenn badhub sie wegließe
+    let mut roh = spieltag_json();
+    roh["begegnungen"][1]["spiele"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("mid");
+    roh["begegnungen"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("position");
+    let p = paket_lesen(roh.to_string().as_bytes()).unwrap();
+    assert_eq!(p.begegnungen[1].spiele[0].mid, 201);
+    // steuerbar fehlt → steuerbar
+    assert!(p.begegnungen[0].steuerbar);
+}
+
+#[test]
+fn schema_2_unstimmige_pakete_werden_abgelehnt() {
+    let mut roh = spieltag_json();
+    roh["begegnungen"][1]["felder"] = serde_json::json!(3); // 3–5 bei 4 Hallenfeldern
+    assert!(paket_lesen(roh.to_string().as_bytes()).is_err());
+    let mut roh = spieltag_json();
+    roh["begegnungen"][1]["spiele"][0]["mid"] = serde_json::json!(101);
+    assert!(
+        paket_lesen(roh.to_string().as_bytes()).is_err(),
+        "doppelte Spielnummer"
+    );
+    let mut roh = spieltag_json();
+    roh["begegnungen"] = serde_json::json!([]);
+    assert!(paket_lesen(roh.to_string().as_bytes()).is_err());
+    let mut roh = spieltag_json();
+    roh["schema"] = serde_json::json!(3);
+    assert!(paket_lesen(roh.to_string().as_bytes())
+        .unwrap_err()
+        .to_string()
+        .contains("aktualisieren"));
+}
+
+#[test]
+fn spieltag_wird_mit_spielorten_und_kurznamen_abgebildet() {
+    let mut p = spieltag();
+    // Läuft auf Feld 1, gehört aber auf 3–4: gilt als offen.
+    p.begegnungen[1].spiele[0].status = "laeuft".into();
+    p.begegnungen[1].spiele[0].feld = Some(1);
+    let s = abbilden(&p);
+    assert_eq!(s.tournament_name, "TV Heim · 29.11.2026");
+    assert_eq!(s.courts, vec!["1", "2", "3", "4"]);
+    assert_eq!(
+        s.locations
+            .iter()
+            .map(|l| (l.id, l.name.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(1, "TV Heim 1 – SV Gast 1"), (2, "TV Heim 3 – BC Gast 2")]
+    );
+    assert_eq!(
+        s.court_infos
+            .iter()
+            .map(|c| c.location_id)
+            .collect::<Vec<_>>(),
+        vec![Some(1), Some(1), Some(2), Some(2)]
+    );
+    let m = &s.matches[1];
+    assert_eq!((m.id, m.location_id, m.match_num), (201, Some(2), Some(1)));
+    assert_eq!(m.class_label, "Heim 3 1.HE");
+    assert_eq!(m.round_name, "TV Heim 3 – BC Gast 2");
+    assert_eq!(
+        m.status,
+        MatchStatus::Scheduled,
+        "falsches Feld zählt nicht"
+    );
+    assert_eq!(s.events[1].id, 201);
+    assert!(s.entries.iter().any(|e| e.id == 2011 && e.event_id == 201));
+    // Auf dem eigenen Feld läuft es.
+    p.begegnungen[1].spiele[0].feld = Some(4);
+    assert_eq!(abbilden(&p).matches[1].court_id, Some(4));
+    // Mit einer Begegnung bleibt alles wie bisher: keine Spielorte, Disziplin pur.
+    let eins = abbilden(&paket());
+    assert!(eins.locations.is_empty());
+    assert_eq!(eins.matches[0].class_label, "1.HD");
+}
+
+#[test]
+fn kurznamen_lassen_den_gemeinsamen_verein_bis_aufs_letzte_wort_weg() {
+    assert_eq!(
+        kurznamen(&["TV Heim 1", "TV Heim 3"]),
+        vec!["Heim 1", "Heim 3"]
+    );
+    assert_eq!(
+        kurznamen(&["BC Nord 2", "SG Süd 1"]),
+        vec!["BC Nord 2", "SG Süd 1"]
+    );
+    assert_eq!(kurznamen(&["Heim 1", "Heim 2"]), vec!["Heim 1", "Heim 2"]);
+    assert_eq!(kurznamen(&["Allein"]), vec!["Allein"]);
+}
+
+#[test]
+fn feldvergabe_im_spieltag_bleibt_auf_den_feldern_der_begegnung() {
+    let mut p = spieltag();
+    let m = feld_meldungen(&p, &[zuweisung(3, Some(201)), zuweisung(3, Some(101))]);
+    assert_eq!(m.len(), 1, "101 gehört auf 1–2");
+    assert_eq!((m[0].mid, m[0].feld), (201, Some(3)));
+    let f = feld_fehler(&p, &[zuweisung(3, Some(101))]);
+    assert_eq!(
+        f,
+        vec!["1.HE (TV Heim 1 – SV Gast 1) gehört auf die Felder 1–2, nicht auf Feld 3."]
+    );
+    assert!(feld_fehler(&p, &[zuweisung(1, Some(101)), zuweisung(1, None)]).is_empty());
+    // Begegnung schon gespielt (nuLiga): weder Aufruf noch Freigabe
+    p.begegnungen[0].steuerbar = false;
+    assert!(feld_meldungen(&p, &[zuweisung(1, Some(101))]).is_empty());
+    assert!(feld_fehler(&p, &[zuweisung(1, Some(101))])[0].contains("bereits als gespielt"));
+    // Schema 2 meldet `mid`, Schema 1 `nr`
+    let j =
+        serde_json::to_value(&feld_meldungen(&spieltag(), &[zuweisung(4, Some(201))])[0]).unwrap();
+    assert_eq!(j["mid"], 201);
+    assert!(j.get("nr").is_none());
+    let j = serde_json::to_value(&feld_meldungen(&paket(), &[zuweisung(1, Some(2))])[0]).unwrap();
+    assert_eq!(j["nr"], 2);
+    assert!(j.get("mid").is_none());
+}
+
+#[test]
+fn punktestand_im_spieltag_ueber_die_match_id() {
+    let mut p = spieltag();
+    p.begegnungen[1].spiele[0].status = "laeuft".into();
+    p.begegnungen[1].spiele[0].feld = Some(3);
+    let m = punktestand_meldungen(&p, |f| (f == 3).then(|| (201, vec![(5, 4)])));
+    assert_eq!((m[0].mid, m[0].feld), (201, Some(3)));
+    assert!(punktestand_meldungen(&p, |f| (f == 3).then(|| (1, vec![(5, 4)]))).is_empty());
+}
+
+#[test]
+fn sichten_tragen_position_und_match_id() {
+    let p = spieltag();
+    let v = sichten_aus(&p);
+    assert_eq!(v.len(), 2);
+    assert_eq!((v[0].position, v[1].position), (1, 2));
+    assert_eq!(v[1].heim, "TV Heim 3");
+    assert_eq!(v[1].spiele[0].nr, 201, "Zeile trägt die Match-ID");
+    // Eine Begegnung: Sicht in der Form von ADR 0109 (ohne Position)
+    let eins = sichten_aus(&paket());
+    assert_eq!(eins.len(), 1);
+    assert_eq!(eins[0].position, 0);
 }

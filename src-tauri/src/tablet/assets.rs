@@ -97,6 +97,9 @@ seiten! {
     /// Begegnung eines Punktspiels (`/info/begegnung`, Spec
     /// punktspiel-monitoransicht). Ohne Platzhalter.
     Begegnung => "begegnung.html", [];
+    /// Zwei Begegnungen nebeneinander und alle kompakt (`/info/begegnungen/…`,
+    /// `/info/spieltag`, Hallenspieltag ADR 0110).
+    Spieltag => "spieltag.html", [];
 }
 
 /// Woher der aktive Seitenstand stammt.

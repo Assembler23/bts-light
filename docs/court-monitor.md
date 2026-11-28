@@ -689,6 +689,10 @@ absolute URLs, unabhängig von der Verschachtelungstiefe.
 | **Court-Übersicht**    | `/info/overview`               | `/{ns}/info/overview`          |
 | **Begegnung** (Punktspiel) | `/info/begegnung`          | `/{ns}/info/begegnung`         |
 | Begegnungs-Daten       | `/info/begegnung/state`        | `/{ns}/info/begegnung/state`   |
+| Begegnung n (Hallenspieltag) | `/info/begegnung/{n}`    | `/{ns}/info/begegnung/{n}`     |
+| Zwei Begegnungen       | `/info/begegnungen/{n},{m}`    | `/{ns}/info/begegnungen/{n},{m}` |
+| Alle Begegnungen       | `/info/spieltag`               | `/{ns}/info/spieltag`          |
+| Spieltag-Daten         | `/info/spieltag/state`         | `/{ns}/info/spieltag/state`    |
 | Übersichts-Daten       | `/health`                      | `/{ns}/health`                 |
 | **In Vorbereitung**    | `/info/preparation`            | `/{ns}/info/preparation`       |
 | Vorbereitungs-Daten    | `/info/preparation/state`      | `/{ns}/info/preparation/state` |
@@ -1156,6 +1160,28 @@ Turnier, zeigt der Bildschirm „Diese Ansicht gibt es nur bei Punktspielen.“ 
 **Technik:** Die Seite fragt den Stand im Sekundentakt (`/info/begegnung/state`) und bekommt bei unverändertem Stand
 nur eine kurze Bestätigung (304). Gebaut wird die Antwort im Hallennetz und in der Cloud von derselben Funktion
 (`relay_proto::begegnung_anzeige`); Einzelheiten zur Cloud in [cloud-relay.md](cloud-relay.md). Nur Querformat.
+
+## Hallenspieltag: Begegnung n, zwei nebeneinander, alle kompakt (seit v0.9.476)
+
+Zählt ein bts-light mehrere Punktspiele einer Halle (Hallenspieltag, Spec
+[features/hallenspieltag.md](features/hallenspieltag.md), ADR 0110), gibt es in der Ziel-Auswahl die Gruppe
+**Hallenspieltag**:
+<!-- pruef: "Hallenspieltag" in src/pages/CourtMonitorPanel.tsx -->
+
+| Ziel | Adresse | Zeigt |
+|---|---|---|
+| Begegnung n – Name | `/info/begegnung/<n>` | die Begegnungs-Ansicht oben für Begegnung n |
+| Begegnungen n + m nebeneinander | `/info/begegnungen/<n>,<m>` | zwei Spalten mit Kopf (Logos, Gesamtstand) und allen Spielen; Namen verkürzt („V. Nachname“) |
+| Alle Begegnungen kompakt | `/info/spieltag` | je Begegnung eine Reihe mit Gesamtstand und den Spielen, die gerade auf einem Feld stehen |
+
+<!-- pruef: "/info/begegnungen/{paar}" in src-tauri/src/tablet/server.rs -->
+<!-- pruef: "/{ns}/info/spieltag" in relay/src/main.rs -->
+<!-- pruef: "Alle Begegnungen kompakt" in src/pages/CourtMonitorPanel.tsx -->
+
+Die Gruppe erscheint erst ab zwei Begegnungen; mit einer gibt es nur „Begegnung (Punktspiel)“. Die festen Adressen
+stehen im selben Reiter unter „Begegnung (Punktspiel)“. Jede Begegnung ist dabei ein Spielort wie eine Halle: Der
+Feldmonitor nennt „Begegnung · Feld 3“, die Übersicht gruppiert nach Begegnung. Die beiden neuen Seiten fragen
+`/info/spieltag/state` im Sekundentakt mit Marke.
 
 ## Spielfolge (`/info/spielfolge`, seit v0.9.341)
 
