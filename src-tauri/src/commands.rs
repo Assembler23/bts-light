@@ -1349,6 +1349,22 @@ pub fn punktspiel_info(state: State<'_, AppState>) -> Option<crate::config::Punk
     cfg.punktspiel.gekoppelt().then(|| cfg.punktspiel.clone())
 }
 
+/// Die Begegnungen des laufenden Punktspiels bzw. Hallenspieltags (Position
+/// und Name) — für die Monitor-Ziele „Begegnung n“ und „zwei Begegnungen“
+/// (ADR 0110). Leer, wenn die Quelle kein Punktspiel ist.
+#[tauri::command]
+pub fn punktspiel_begegnungen(
+    state: State<'_, AppState>,
+) -> Vec<crate::quelle::punktspiel::BegegnungKurz> {
+    let punktspiel =
+        state.config.lock().expect("config lock").quelle == crate::config::QuelleArt::Punktspiel;
+    if punktspiel {
+        crate::quelle::punktspiel::begegnungen_kurz()
+    } else {
+        Vec::new()
+    }
+}
+
 /// Gekoppeltes badhub-Turnier (für den Einrichtungsassistenten); `None`, wenn
 /// keins gekoppelt ist.
 #[tauri::command]

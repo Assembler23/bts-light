@@ -12,6 +12,7 @@ import type {
   AppConfig,
   BadhubKopplung,
   PunktspielKopplung,
+  PunktspielBegegnung,
   BadhubAbgleich,
   StandbyLage,
   BadhubTurnierConfig,
@@ -79,6 +80,10 @@ export const punktspielKoppeln = (
   geraetName: string,
 ): Promise<PunktspielKopplung> =>
   invoke("punktspiel_koppeln", { code, geraetName });
+
+/** Begegnungen des laufenden Punktspiels bzw. Hallenspieltags (ADR 0110). */
+export const punktspielBegegnungen = (): Promise<PunktspielBegegnung[]> =>
+  invoke("punktspiel_begegnungen");
 
 /** Abgleich mit badhub (Paket L3): Lease, wartende Ereignisse, Knöpfe.
  *  `null` bei BTP oder ohne geladenes badhub-Turnier. */

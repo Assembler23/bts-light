@@ -98,7 +98,8 @@ Nach dem nginx-Präfix-Strip (`/bts-relay/` → `/`) sieht der Relay:
 | `GET /{ns}/info/logo` | Hochgeladenes Turnierlogo |
 | `GET /{ns}/stream?courts=` | Stream-Einblendung für OBS (seit v0.9.328, ADR 0069); holt je Feld `/{ns}/court/{id}/state` |
 | `GET /{ns}/info/club-logo?name=` bzw. `?id=` | Vereinslogo der Anzeigen: relativer 302 auf den badhub-Resolver `/api/v1/club-logo` (per Name seit v0.9.327, ADR 0070; per Vereins-ID für die Begegnungs-Ansicht, ADR 0109) |
-| `GET /{ns}/info/begegnung`, `GET /{ns}/info/begegnung/state` | Monitoransicht „Begegnung“ für Punktspiele: Seite und Stand (ADR 0109, siehe unten) |
+| `GET /{ns}/info/begegnung`, `GET /{ns}/info/begegnung/state` | Monitoransicht „Begegnung“ für Punktspiele: Seite und Stand (ADR 0109, siehe unten); `?pos=n` = Begegnung n eines Hallenspieltags |
+| `GET /{ns}/info/begegnung/{n}`, `GET /{ns}/info/begegnungen/{n},{m}`, `GET /{ns}/info/spieltag`, `GET /{ns}/info/spieltag/state` | Hallenspieltag (ADR 0110): Begegnung n, zwei nebeneinander, alle kompakt, Stand aller Begegnungen |
 | `GET /{ns}/info/ad/state` | Werbe-/Leisten-Zustand (`ads`, `barAds`, `streamAds`, `streamVer`, `hasLogo`, `intervalS`, `adStyles`); mit `?zweck=stream` 503 statt „leer", wenn der Relay nichts weiß (ADR 0092) |
 | `GET /health` | Status-Schnappschuss |
 
@@ -2097,6 +2098,21 @@ nur, was auf einem Feld läuft. Die übrigen Spiele bekommt er vom Host.
   meldet (höchstens der Sendetakt von 2 s), zeigt die Zeile so lange „läuft“ mit den Sätzen aus der Sicht.
 - **Ziel:** `MonitorTarget::InfoBegegnung` (`{"kind":"info_begegnung"}`) leitet ein zugewiesenes Gerät auf
   `/{ns}/info/begegnung` um.
+
+### Hallenspieltag (seit v0.9.476, ADR [0110](adr/0110-hallenspieltag-mehrere-begegnungen-ein-zaehlwerk.md))
+
+- **Frame:** `HostFrame::Begegnung { sicht, sichten }`. `sichten` trägt alle Begegnungen (höchstens 4, je Sicht mit
+  `position`), `sicht` weiter die erste. Ein Host vor dem Hallenspieltag schickt nur `sicht`; der Relay führt dann
+  eine Liste mit einer Sicht. Mit nur einer Begegnung lässt der Host `sichten` weg.
+- **Deckel:** jede Sicht wie oben; über vier fallen weg, eine Sicht über 16 KiB fällt einzeln weg (`sichten_deckeln`).
+- **Stand:** `GET /{ns}/info/begegnung/state?pos=n` = Begegnung n (ohne `pos` = 1);
+  `GET /{ns}/info/spieltag/state` = `{aktiv, begegnungen[]}` (`relay_proto::spieltag_anzeige`, je Eintrag die Form
+  oben plus `position`). Die Match-IDs sind im Spieltag eindeutig (`position × 100 + nr`), der Live-Stand landet so
+  immer in der richtigen Begegnung.
+- **Seiten:** `/{ns}/info/begegnung/{n}` (Seite der Einzelansicht), `/{ns}/info/begegnungen/{n},{m}` und
+  `/{ns}/info/spieltag` (`spieltag.html`). Ungültige Positionen ergeben 404.
+- **Ziele:** `InfoBegegnungNr {position}`, `InfoBegegnungen {positionen}`, `InfoSpieltag` — der Relay leitet auf die
+  Seiten um. **Relay vor Client:** ein Relay ohne diese Ziele lehnt den ganzen Zuweisungs-Upload ab.
 - **Logo:** `/{ns}/info/club-logo?id=<Zahl>` leitet auf `/api/v1/club-logo?id=<Zahl>`. Die ID wird als Zahl gelesen
   und neu geschrieben; alles andere ergibt 404 und nie eine Umleitung. Eine ungültige ID fällt nicht auf `name`
   zurück.

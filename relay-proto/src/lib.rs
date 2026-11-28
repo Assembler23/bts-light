@@ -27,9 +27,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod begegnung;
 pub use begegnung::{
-    begegnung_anzeige, satz_ist_fertig, spiel_entschieden, BegegnungAnzeige, BegegnungAnzeigeZeile,
-    BegegnungLive, BegegnungSeite, BegegnungSicht, BegegnungStand, BegegnungStatus, BegegnungSumme,
-    BegegnungZeile, BegegnungZustand, MAX_BEGEGNUNG_LEN, MAX_BEGEGNUNG_SPIELE,
+    begegnung_anzeige, satz_ist_fertig, sicht_an, sichten_deckeln, spiel_entschieden,
+    spieltag_anzeige, BegegnungAnzeige, BegegnungAnzeigeZeile, BegegnungLive, BegegnungSeite,
+    BegegnungSicht, BegegnungStand, BegegnungStatus, BegegnungSumme, BegegnungZeile,
+    BegegnungZustand, SpieltagAnzeige, MAX_BEGEGNUNGEN, MAX_BEGEGNUNG_LEN, MAX_BEGEGNUNG_SPIELE,
 };
 
 // ─────────────────────────── Gemeinsame Bausteine ─────────────────────────
@@ -552,6 +553,14 @@ pub enum MonitorTarget {
     /// zuweist** — ein Relay ohne sie lehnt den ganzen Zuweisungs-Upload ab
     /// (ADR 0109).
     InfoBegegnung,
+    /// Eine bestimmte Begegnung eines Hallenspieltags
+    /// (`/info/begegnung/<n>`, ADR 0110). Position 1–4.
+    InfoBegegnungNr { position: u8 },
+    /// Zwei Begegnungen nebeneinander (`/info/begegnungen/<n>,<m>`, ADR 0110).
+    InfoBegegnungen { positionen: Vec<u8> },
+    /// Alle Begegnungen eines Hallenspieltags kompakt (`/info/spieltag`,
+    /// ADR 0110).
+    InfoSpieltag,
 }
 
 impl MonitorTarget {
@@ -629,6 +638,23 @@ impl MonitorTarget {
             }
             Self::CourtTafel { court_id } => Some(format!("/court/{court_id}/tafel")),
             Self::InfoBegegnung => Some("/info/begegnung".to_string()),
+            Self::InfoBegegnungNr { position } => {
+                Some(format!("/info/begegnung/{}", (*position).max(1)))
+            }
+            Self::InfoBegegnungen { positionen } => {
+                let liste: Vec<String> = positionen
+                    .iter()
+                    .filter(|p| (1..=MAX_BEGEGNUNGEN as u8).contains(p))
+                    .take(2)
+                    .map(|p| p.to_string())
+                    .collect();
+                Some(if liste.is_empty() {
+                    "/info/spieltag".to_string()
+                } else {
+                    format!("/info/begegnungen/{}", liste.join(","))
+                })
+            }
+            Self::InfoSpieltag => Some("/info/spieltag".to_string()),
             Self::InfoSpielfolge {
                 hall,
                 anordnung,
@@ -675,6 +701,9 @@ impl MonitorTarget {
             Self::CourtCombo { .. } => "court_combo",
             Self::InfoSpielfolge { .. } => "info_spielfolge",
             Self::InfoBegegnung => "info_begegnung",
+            Self::InfoBegegnungNr { .. } => "info_begegnung_nr",
+            Self::InfoBegegnungen { .. } => "info_begegnungen",
+            Self::InfoSpieltag => "info_spieltag",
         }
     }
 }
@@ -3267,6 +3296,12 @@ pub enum HostFrame {
     Begegnung {
         #[serde(default)]
         sicht: Option<BegegnungSicht>,
+        /// Alle Begegnungen eines Hallenspieltags (ADR 0110), höchstens
+        /// [`MAX_BEGEGNUNGEN`]. Leer = nur `sicht` (Host vor dem
+        /// Hallenspieltag). `sicht` trägt dann weiter die erste Begegnung —
+        /// ein Relay ohne dieses Feld zeigt so wenigstens Position 1.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sichten: Vec<BegegnungSicht>,
     },
     /// Antwort auf einen weitergeleiteten Meetingpoint-Check-in.
     MeetingpointAck {
@@ -4912,7 +4947,17 @@ mod tests {
 
     #[test]
     fn begegnung_frame_und_ziel_roundtrip() {
-        roundtrip(&HostFrame::Begegnung { sicht: None });
+        roundtrip(&HostFrame::Begegnung {
+            sicht: None,
+            sichten: vec![],
+        });
+        roundtrip(&HostFrame::Begegnung {
+            sicht: None,
+            sichten: vec![BegegnungSicht {
+                position: 2,
+                ..Default::default()
+            }],
+        });
         roundtrip(&HostFrame::Begegnung {
             sicht: Some(BegegnungSicht {
                 heim: "TV Heim 2".into(),
@@ -4929,11 +4974,53 @@ mod tests {
                 }],
                 ..Default::default()
             }),
+            sichten: vec![],
         });
         // Ohne `sicht` (z. B. von einem Host, der das Feld weglässt) = None.
         assert_eq!(
             serde_json::from_str::<HostFrame>(r#"{"type":"begegnung"}"#).unwrap(),
-            HostFrame::Begegnung { sicht: None }
+            HostFrame::Begegnung {
+                sicht: None,
+                sichten: vec![]
+            }
+        );
+        // Ziele des Hallenspieltags (ADR 0110).
+        for (ziel, json, pfad, art) in [
+            (
+                MonitorTarget::InfoBegegnungNr { position: 3 },
+                r#"{"kind":"info_begegnung_nr","position":3}"#,
+                "/info/begegnung/3",
+                "info_begegnung_nr",
+            ),
+            (
+                MonitorTarget::InfoBegegnungen {
+                    positionen: vec![1, 2],
+                },
+                r#"{"kind":"info_begegnungen","positionen":[1,2]}"#,
+                "/info/begegnungen/1,2",
+                "info_begegnungen",
+            ),
+            (
+                MonitorTarget::InfoSpieltag,
+                r#"{"kind":"info_spieltag"}"#,
+                "/info/spieltag",
+                "info_spieltag",
+            ),
+        ] {
+            assert_eq!(serde_json::to_string(&ziel).unwrap(), json);
+            roundtrip(&ziel);
+            assert_eq!(ziel.redirect_path().as_deref(), Some(pfad));
+            assert_eq!(ziel.kind_str(), art);
+            assert_eq!(ziel.court_id(), None);
+        }
+        // Unsinnige Positionen fallen aus dem Pfad.
+        assert_eq!(
+            MonitorTarget::InfoBegegnungen {
+                positionen: vec![9, 0]
+            }
+            .redirect_path()
+            .as_deref(),
+            Some("/info/spieltag")
         );
         // Das Ziel hat exakt diese JSON-Form — sie steht in gespeicherten
         // Zuweisungen und im Upload an den Relay.

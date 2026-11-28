@@ -28,6 +28,14 @@ export interface PunktspielKopplung {
   felder: number;
   /** Spiele mit noch unvollständiger Aufstellung. */
   offen: number;
+  /** Begegnungen des Spieltags (1 = ein Punktspiel, ADR 0110). */
+  begegnungen: number;
+}
+
+/** Eine Begegnung des Hallenspieltags (Rust `quelle::punktspiel::BegegnungKurz`). */
+export interface PunktspielBegegnung {
+  position: number;
+  name: string;
 }
 
 /** Abgleich mit badhub (Rust `quelle::badhub::Abgleich`, Paket L3). */
@@ -553,6 +561,11 @@ export type MonitorTarget =
   /** Begegnung eines Punktspiels: alle Spiele und der Gesamtstand
    *  (Spec punktspiel-monitoransicht). */
   | { kind: "info_begegnung" }
+  /** Hallenspieltag (ADR 0110): eine bestimmte Begegnung, zwei nebeneinander,
+   *  alle kompakt. */
+  | { kind: "info_begegnung_nr"; position: number }
+  | { kind: "info_begegnungen"; positionen: number[] }
+  | { kind: "info_spieltag" }
   | { kind: "info_winners"; rank?: number | null }
   | { kind: "ad_rotation" }
   | { kind: "ad_single"; file: string }

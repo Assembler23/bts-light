@@ -1710,16 +1710,27 @@ fn build_prepared_list(
 /// geändertem Inhalt und beim ersten Mal je Verbindung (`last_fp` ist dann
 /// `None`), sonst nichts. Ohne Punktspiel wird `sicht: None` gesendet — der
 /// Relay räumt damit eine Begegnung vom letzten Spieltag.
+///
+/// Hallenspieltag (ADR 0110): `sichten` trägt alle Begegnungen, `sicht`
+/// weiter die erste — ein Relay ohne `sichten` zeigt so wenigstens sie. Mit
+/// nur einer Begegnung bleibt `sichten` leer: Der Frame sieht aus wie vor
+/// dem Hallenspieltag.
 fn begegnung_frame(
-    sicht: Option<relay_proto::BegegnungSicht>,
+    sichten: Vec<relay_proto::BegegnungSicht>,
     last_fp: &mut Option<String>,
 ) -> Option<HostFrame> {
-    let fp = serde_json::to_string(&sicht).unwrap_or_default();
+    let fp = serde_json::to_string(&sichten).unwrap_or_default();
     if last_fp.as_deref() == Some(fp.as_str()) {
         return None;
     }
     *last_fp = Some(fp);
-    Some(HostFrame::Begegnung { sicht })
+    let sicht = sichten.first().cloned();
+    let sichten = if sichten.len() > 1 {
+        sichten
+    } else {
+        Vec::new()
+    };
+    Some(HostFrame::Begegnung { sicht, sichten })
 }
 
 /// Pusht die Begegnung eines Punktspiels an den Relay (Monitoransicht
@@ -1737,8 +1748,8 @@ fn push_begegnung(
     let Ok(config) = ctx.app_config_arc_result() else {
         return;
     };
-    let sicht = crate::quelle::begegnung_sicht(&config);
-    if let Some(frame) = begegnung_frame(sicht, last_fp) {
+    let sichten = crate::quelle::begegnung_sichten(&config);
+    if let Some(frame) = begegnung_frame(sichten, last_fp) {
         let _ = tx.send(text(&frame));
     }
 }
@@ -2011,32 +2022,61 @@ mod tests {
 
     #[test]
     fn begegnung_frame_einmal_je_verbindung_und_dann_nur_bei_aenderung() {
-        let sicht = |heim: &str| {
-            Some(relay_proto::BegegnungSicht {
-                heim: heim.into(),
-                ..Default::default()
-            })
+        let sicht = |heim: &str| relay_proto::BegegnungSicht {
+            heim: heim.into(),
+            ..Default::default()
         };
         // Neue Verbindung, kein Punktspiel: `None` geht einmal hinaus und
         // räumt beim Relay eine Begegnung vom letzten Spieltag.
         let mut fp = None;
         assert_eq!(
-            super::begegnung_frame(None, &mut fp),
-            Some(HostFrame::Begegnung { sicht: None })
+            super::begegnung_frame(vec![], &mut fp),
+            Some(HostFrame::Begegnung {
+                sicht: None,
+                sichten: vec![]
+            })
         );
-        assert_eq!(super::begegnung_frame(None, &mut fp), None);
+        assert_eq!(super::begegnung_frame(vec![], &mut fp), None);
         // Punktspiel geladen: einmal senden, gleicher Inhalt nicht erneut.
+        // Mit einer Begegnung sieht der Frame aus wie vor dem Hallenspieltag.
         assert_eq!(
-            super::begegnung_frame(sicht("A"), &mut fp),
-            Some(HostFrame::Begegnung { sicht: sicht("A") })
+            super::begegnung_frame(vec![sicht("A")], &mut fp),
+            Some(HostFrame::Begegnung {
+                sicht: Some(sicht("A")),
+                sichten: vec![]
+            })
         );
-        assert_eq!(super::begegnung_frame(sicht("A"), &mut fp), None);
+        assert_eq!(super::begegnung_frame(vec![sicht("A")], &mut fp), None);
         // Änderung (Ergebnis, Aufstellung) → senden.
-        assert!(super::begegnung_frame(sicht("B"), &mut fp).is_some());
+        assert!(super::begegnung_frame(vec![sicht("B")], &mut fp).is_some());
         // Nach dem Neuverbinden (`fp` zurückgesetzt) wieder genau einmal.
         let mut fp = None;
-        assert!(super::begegnung_frame(sicht("B"), &mut fp).is_some());
-        assert_eq!(super::begegnung_frame(sicht("B"), &mut fp), None);
+        assert!(super::begegnung_frame(vec![sicht("B")], &mut fp).is_some());
+        assert_eq!(super::begegnung_frame(vec![sicht("B")], &mut fp), None);
+    }
+
+    /// Hallenspieltag (ADR 0110): alle Sichten in `sichten`, die erste
+    /// zusätzlich in `sicht` — ein Relay ohne `sichten` zeigt so Position 1.
+    #[test]
+    fn spieltag_frame_traegt_alle_und_die_erste_fuer_alte_relays() {
+        let a = relay_proto::BegegnungSicht {
+            position: 1,
+            heim: "A".into(),
+            ..Default::default()
+        };
+        let b = relay_proto::BegegnungSicht {
+            position: 2,
+            heim: "B".into(),
+            ..Default::default()
+        };
+        let mut fp = None;
+        assert_eq!(
+            super::begegnung_frame(vec![a.clone(), b.clone()], &mut fp),
+            Some(HostFrame::Begegnung {
+                sicht: Some(a.clone()),
+                sichten: vec![a, b]
+            })
+        );
     }
 
     #[test]

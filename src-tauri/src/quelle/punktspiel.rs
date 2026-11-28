@@ -30,34 +30,62 @@ use serde::{Deserialize, Serialize};
 
 use super::badhub::schluessel;
 use crate::btp::model::{
-    BtpCourt, BtpEntry, BtpEvent, BtpMatch, BtpPlayer, BtpSnapshot, Discipline, MatchResult,
-    MatchStatus, ScoringFormat,
+    BtpCourt, BtpEntry, BtpEvent, BtpLocation, BtpMatch, BtpPlayer, BtpSnapshot, Discipline,
+    MatchResult, MatchStatus, ScoringFormat,
 };
 use crate::btp::proto;
 use crate::config::{AppConfig, PunktspielConfig};
 
-/// Schema des Pakets, das diese Version versteht (badhub `Paket::SCHEMA`).
-pub const SCHEMA: u32 = 1;
+/// Schema des Pakets, das diese Version erwartet (badhub `Paket::SCHEMA`,
+/// Hallenspieltag ADR-0102). Schema 1 (eine Begegnung, badhub vor dem
+/// Hallenspieltag) liest sie weiterhin, siehe [`paket_lesen`].
+pub const SCHEMA: u32 = 2;
 
-/// Obergrenze einer Antwort — ein Paket hat rund ein Dutzend Spiele.
+/// Höchstzahl der Begegnungen eines Hallenspieltags.
+pub const MAX_BEGEGNUNGEN: usize = relay_proto::MAX_BEGEGNUNGEN;
+
+/// Obergrenze einer Antwort — ein Paket hat höchstens einige Dutzend Spiele.
 const MAX_ANTWORT: usize = 1024 * 1024;
 
-/// Paket einer Begegnung (`GET /api/ls/v1/begegnung`). Wird nicht
-/// gespeichert, nur im Speicher gehalten.
+/// Paket eines Hallenspieltags (`GET /api/ls/v1/begegnung?schema=2`). Wird
+/// nicht gespeichert, nur im Speicher gehalten. Ein Spieltag mit einer
+/// Begegnung ist der Normalfall; mehrere Begegnungen teilen sich die Felder
+/// der Halle in festen Bereichen (badhub ADR-0102, bts-light ADR 0110).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Paket {
     pub schema: u32,
-    pub begegnung: PaketBegegnung,
-    /// Anzahl der Felder (1 bis 4).
+    #[serde(default)]
+    pub spieltag: PaketSpieltag,
+    /// Felder der Halle (1 bis 8).
     pub felder: i64,
     /// Zählweise als „<Sätze>x<Punkte>“, z. B. `3x21`.
     #[serde(default)]
     pub zaehlweise: String,
-    pub spiele: Vec<PaketSpiel>,
+    #[serde(default)]
+    pub begegnungen: Vec<PaketBegegnung>,
+    /// Aus Schema 1 gelesen (badhub vor dem Hallenspieltag): Meldungen
+    /// nennen dann `nr` statt `mid`, die Match-ID ist die Spielnummer.
+    #[serde(skip)]
+    pub alt: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+pub struct PaketSpieltag {
+    /// Kennung des Spieltags — zugleich die GUID des Livetickers.
+    pub uuid: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+fn wahr() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct PaketBegegnung {
+    /// Position im Spieltag (1 bis 4), nach Hallenfeld geordnet.
+    #[serde(default)]
+    pub position: i64,
     pub uuid: String,
     pub name: String,
     #[serde(default)]
@@ -73,6 +101,25 @@ pub struct PaketBegegnung {
     pub heim_verein_id: Option<u32>,
     #[serde(default, deserialize_with = "verein_id_tolerant")]
     pub gast_verein_id: Option<u32>,
+    /// Erstes Hallenfeld der Begegnung.
+    #[serde(default)]
+    pub feld_von: i64,
+    /// Zahl ihrer Felder: Bereich `feld_von … feld_von + felder − 1`.
+    #[serde(default)]
+    pub felder: i64,
+    /// `false` = nuLiga führt die Begegnung schon als gespielt, badhub
+    /// lehnt Meldungen dazu ab.
+    #[serde(default = "wahr")]
+    pub steuerbar: bool,
+    #[serde(default)]
+    pub spiele: Vec<PaketSpiel>,
+}
+
+impl PaketBegegnung {
+    /// Liegt das Hallenfeld im Bereich dieser Begegnung?
+    pub fn hat_feld(&self, feld: i64) -> bool {
+        feld >= self.feld_von && feld < self.feld_von + self.felder
+    }
 }
 
 /// Liest eine Vereins-ID nachsichtig: Alles, was keine positive Zahl ist
@@ -89,7 +136,11 @@ fn verein_id_tolerant<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct PaketSpiel {
-    /// Laufende Nummer in Spielreihenfolge — zugleich die Match-ID im Snapshot.
+    /// Im Spieltag eindeutige Spielnummer (`position × 100 + nr`) — die
+    /// Match-ID im Snapshot, am Feld, im Liveticker und in den Meldungen.
+    #[serde(default)]
+    pub mid: i64,
+    /// Laufende Nummer in der Spielreihenfolge der Begegnung.
     pub nr: i64,
     /// Disziplin wie in nuLiga („1.HD“, „DD“, „2.HE“, „GD“, „OD“ …).
     pub disziplin: String,
@@ -100,6 +151,7 @@ pub struct PaketSpiel {
     pub heim: Vec<PaketPerson>,
     #[serde(default)]
     pub gast: Vec<PaketPerson>,
+    /// Hallenfeld.
     #[serde(default)]
     pub feld: Option<i64>,
     /// `offen`, `laeuft` oder `beendet`.
@@ -126,10 +178,50 @@ pub struct PaketPerson {
     pub lizenz: Option<String>,
 }
 
+/// Schema 1: genau eine Begegnung, Felder 1 bis `felder`, Match-ID = `nr`.
+#[derive(Debug, Clone, Deserialize)]
+struct PaketV1 {
+    begegnung: PaketBegegnung,
+    felder: i64,
+    #[serde(default)]
+    zaehlweise: String,
+    #[serde(default)]
+    spiele: Vec<PaketSpiel>,
+}
+
+impl PaketV1 {
+    fn zu_paket(self) -> Paket {
+        let mut b = self.begegnung;
+        b.position = 1;
+        b.feld_von = 1;
+        b.felder = self.felder;
+        b.steuerbar = true;
+        b.spiele = self
+            .spiele
+            .into_iter()
+            .map(|mut s| {
+                s.mid = s.nr;
+                s
+            })
+            .collect();
+        Paket {
+            schema: 1,
+            spieltag: PaketSpieltag {
+                uuid: b.uuid.clone(),
+                name: b.name.clone(),
+            },
+            felder: self.felder,
+            zaehlweise: self.zaehlweise,
+            begegnungen: vec![b],
+            alt: true,
+        }
+    }
+}
+
 impl Paket {
     /// Lässt sich das Paket verwenden? Sonst der Grund für die Anzeige.
     pub fn pruefen(&self) -> Result<(), String> {
-        if self.schema != SCHEMA {
+        if self.schema != SCHEMA && !(self.alt && self.schema == 1) {
             return Err(format!(
                 "badhub liefert das Punktspiel in einem neueren Format ({}). Bitte bts-light aktualisieren.",
                 self.schema
@@ -138,8 +230,95 @@ impl Paket {
         if !(1..=8).contains(&self.felder) {
             return Err("Das Punktspiel hat keine gültige Felderzahl.".into());
         }
+        if self.begegnungen.is_empty() || self.begegnungen.len() > MAX_BEGEGNUNGEN {
+            return Err("Der Spieltag hat keine oder zu viele Begegnungen.".into());
+        }
+        let mut mids = std::collections::HashSet::new();
+        for b in &self.begegnungen {
+            if b.felder < 1 || b.feld_von < 1 || b.feld_von + b.felder - 1 > self.felder {
+                return Err("Die Felder einer Begegnung liegen außerhalb der Halle.".into());
+            }
+            if b.spiele.iter().any(|s| !mids.insert(s.mid)) {
+                return Err("Zwei Spiele des Spieltags tragen dieselbe Nummer.".into());
+            }
+        }
         Ok(())
     }
+
+    /// Mehr als eine Begegnung (Hallenspieltag)?
+    pub fn mehrere(&self) -> bool {
+        self.begegnungen.len() > 1
+    }
+
+    /// Kennung des Spieltags — Schlüssel der Kopplung und GUID des Livetickers.
+    pub fn kennung(&self) -> &str {
+        &self.spieltag.uuid
+    }
+
+    /// Alle Spiele mit ihrer Begegnung.
+    pub fn alle_spiele(&self) -> impl Iterator<Item = (&PaketBegegnung, &PaketSpiel)> {
+        self.begegnungen
+            .iter()
+            .flat_map(|b| b.spiele.iter().map(move |s| (b, s)))
+    }
+
+    /// Spiel zur Match-ID samt Begegnung.
+    pub fn spiel(&self, mid: i64) -> Option<(&PaketBegegnung, &PaketSpiel)> {
+        self.alle_spiele().find(|(_, s)| s.mid == mid)
+    }
+
+    /// Ergänzt fehlende Angaben eines Schema-2-Pakets: Position nach
+    /// Reihenfolge, `mid` aus Position und Nummer.
+    fn ergaenzen(&mut self) {
+        for (i, b) in self.begegnungen.iter_mut().enumerate() {
+            if b.position < 1 {
+                b.position = i as i64 + 1;
+            }
+            let pos = b.position;
+            for s in &mut b.spiele {
+                if s.mid < 1 {
+                    s.mid = pos * 100 + s.nr;
+                }
+            }
+        }
+        self.begegnungen.sort_by_key(|b| b.position);
+    }
+}
+
+/// Kurzname einer Mannschaft für Spielbezeichnungen im Hallenspieltag: der
+/// gemeinsame Vereinsname aller Heimmannschaften bis auf sein letztes Wort
+/// fällt weg („TV Heim 1“, „TV Heim 3“ → „Heim 1“, „Heim 3“). So bleibt
+/// erkennbar, zu welcher Begegnung ein Spiel gehört, ohne die Spalte zu
+/// sprengen.
+fn kurznamen(namen: &[&str]) -> Vec<String> {
+    let woerter: Vec<Vec<&str>> = namen
+        .iter()
+        .map(|n| n.split_whitespace().collect())
+        .collect();
+    let mut gemeinsam = 0;
+    // Das letzte Wort jedes Namens bleibt immer stehen.
+    while let Some(erstes) = woerter.first().and_then(|w| w.get(gemeinsam)) {
+        if woerter
+            .iter()
+            .any(|w| w.len() <= gemeinsam + 1 || w[gemeinsam] != *erstes)
+        {
+            break;
+        }
+        gemeinsam += 1;
+    }
+    let weg = gemeinsam.saturating_sub(1);
+    woerter
+        .iter()
+        .zip(namen)
+        .map(|(w, n)| {
+            let rest = w.iter().skip(weg).copied().collect::<Vec<_>>().join(" ");
+            if rest.is_empty() {
+                n.trim().to_string()
+            } else {
+                rest
+            }
+        })
+        .collect()
 }
 
 // ── Abbildung Paket → BtpSnapshot ───────────────────────────────────────────
@@ -225,113 +404,165 @@ fn seite(personen: &[PaketPerson], doppel: bool, mannschaft: &str) -> Vec<BtpPla
 /// Bildet das Paket auf den Snapshot ab, mit dem Tablets, Monitore und
 /// Liveticker arbeiten.
 ///
-/// - Match-ID = Spielnummer, Feld-ID = Feldnummer (1 bis `felder`).
+/// - Match-ID = `mid`, Feld-ID = Hallenfeld (1 bis `felder`).
 /// - Je Spiel eine eigene Klasse (`BtpEvent`) mit dem Disziplinnamen —
-///   so zeigen alle Ansichten „1.HD“, „DE“ … als Klasse.
+///   so zeigen alle Ansichten „1.HD“, „DE“ … als Klasse. Im Hallenspieltag
+///   steht der Kurzname der Heimmannschaft davor („Heim 3 1.HD“), damit die
+///   Begegnung erkennbar ist (auch in der Ansage).
 /// - Runde = Name der Begegnung.
+/// - Hallenspieltag: Jede Begegnung ist ein Spielort (`BtpLocation`) mit
+///   ihren Feldern, ihre Spiele hängen an ihm. So zeigen Monitore und
+///   Übersicht die Begegnung wie eine Halle, und die Feldvergabe hält jedes
+///   Spiel auf den Feldern seiner Begegnung (Hallenbindung der Vergabe).
 pub fn abbilden(paket: &Paket) -> BtpSnapshot {
-    let b = &paket.begegnung;
     let felder: Vec<i64> = (1..=paket.felder.clamp(1, 8)).collect();
     let scoring = zaehlformat(&paket.zaehlweise);
-    let mut matches = Vec::with_capacity(paket.spiele.len());
-    let mut events = Vec::with_capacity(paket.spiele.len());
+    let mehrere = paket.mehrere();
+    let kurz = kurznamen(
+        &paket
+            .begegnungen
+            .iter()
+            .map(|b| b.heim.as_str())
+            .collect::<Vec<_>>(),
+    );
+    let mut matches = Vec::new();
+    let mut events = Vec::new();
     let mut entries = Vec::new();
 
-    for s in &paket.spiele {
-        let doppel = s.art != "single";
-        let discipline = disziplin(&s.disziplin);
-        let status = match s.status.as_str() {
-            "beendet" => MatchStatus::Finished,
-            "laeuft" if s.feld.is_some_and(|f| felder.contains(&f)) => MatchStatus::OnCourt,
-            _ => MatchStatus::Scheduled,
-        };
-        let feld = s.feld.filter(|_| status == MatchStatus::OnCourt);
-        let beendet = status == MatchStatus::Finished;
-        let team1 = seite(&s.heim, doppel, &b.heim);
-        let team2 = seite(&s.gast, doppel, &b.gast);
-        let entry1_id = s.nr * 10 + 1;
-        let entry2_id = s.nr * 10 + 2;
-
-        events.push(BtpEvent {
-            id: s.nr,
-            name: s.disziplin.clone(),
-            discipline,
-        });
-        for (id, team) in [(entry1_id, &team1), (entry2_id, &team2)] {
-            if !team.is_empty() {
-                entries.push(BtpEntry {
-                    id,
-                    event_id: s.nr,
-                    players: team.clone(),
-                    seed: None,
-                });
-            }
-        }
-        matches.push(BtpMatch {
-            id: s.nr,
-            draw_id: s.nr,
-            planning_id: s.nr,
-            display_order: Some(s.nr),
-            highlight: 0,
-            shuttles: 0,
-            from1: None,
-            from2: None,
-            draw_name: s.disziplin.clone(),
-            discipline,
-            class_label: s.disziplin.clone(),
-            round_name: b.name.clone(),
-            match_num: Some(s.nr),
-            planned_time: None,
-            team1,
-            team2,
-            entry1_id,
-            entry2_id,
-            team1_seed: None,
-            team2_seed: None,
-            court: feld.map(|f| f.to_string()),
-            court_id: feld,
-            location_id: None,
-            official1_id: None,
-            official2_id: None,
-            sets: if status == MatchStatus::Scheduled {
-                Vec::new()
+    for (bi, b) in paket.begegnungen.iter().enumerate() {
+        let ort = mehrere.then_some(b.position);
+        for s in &b.spiele {
+            let doppel = s.art != "single";
+            let discipline = disziplin(&s.disziplin);
+            let status = match s.status.as_str() {
+                "beendet" => MatchStatus::Finished,
+                "laeuft" if s.feld.is_some_and(|f| felder.contains(&f) && b.hat_feld(f)) => {
+                    MatchStatus::OnCourt
+                }
+                _ => MatchStatus::Scheduled,
+            };
+            let feld = s.feld.filter(|_| status == MatchStatus::OnCourt);
+            let beendet = status == MatchStatus::Finished;
+            let team1 = seite(&s.heim, doppel, &b.heim);
+            let team2 = seite(&s.gast, doppel, &b.gast);
+            let entry1_id = s.mid * 10 + 1;
+            let entry2_id = s.mid * 10 + 2;
+            let bezeichnung = if mehrere {
+                format!("{} {}", kurz[bi], s.disziplin.trim())
             } else {
-                s.saetze.clone()
-            },
-            winner: match s.sieger.as_deref() {
-                Some("heim") if beendet => Some(1),
-                Some("gast") if beendet => Some(2),
-                _ => None,
-            },
-            result: match s.ausgang.as_str() {
-                "kampflos" if beendet => MatchResult::Walkover,
-                "aufgabe" if beendet => MatchResult::Retired,
-                "disqualifikation" if beendet => MatchResult::Disqualified,
-                _ => MatchResult::Normal,
-            },
-            status,
-            finished_at: None,
-            pause_ms: None,
-            preparation_call_ts: None,
-            preparation_hall: None,
-            preparation_call_rank: None,
-            scoring: scoring.clone(),
-        });
+                s.disziplin.clone()
+            };
+
+            events.push(BtpEvent {
+                id: s.mid,
+                name: bezeichnung.clone(),
+                discipline,
+            });
+            for (id, team) in [(entry1_id, &team1), (entry2_id, &team2)] {
+                if !team.is_empty() {
+                    entries.push(BtpEntry {
+                        id,
+                        event_id: s.mid,
+                        players: team.clone(),
+                        seed: None,
+                    });
+                }
+            }
+            matches.push(BtpMatch {
+                id: s.mid,
+                draw_id: s.mid,
+                planning_id: s.mid,
+                display_order: Some(s.mid),
+                highlight: 0,
+                shuttles: 0,
+                from1: None,
+                from2: None,
+                draw_name: bezeichnung.clone(),
+                discipline,
+                class_label: bezeichnung,
+                round_name: b.name.clone(),
+                match_num: Some(s.nr),
+                planned_time: None,
+                team1,
+                team2,
+                entry1_id,
+                entry2_id,
+                team1_seed: None,
+                team2_seed: None,
+                court: feld.map(|f| f.to_string()),
+                court_id: feld,
+                location_id: ort,
+                official1_id: None,
+                official2_id: None,
+                sets: if status == MatchStatus::Scheduled {
+                    Vec::new()
+                } else {
+                    s.saetze.clone()
+                },
+                winner: match s.sieger.as_deref() {
+                    Some("heim") if beendet => Some(1),
+                    Some("gast") if beendet => Some(2),
+                    _ => None,
+                },
+                result: match s.ausgang.as_str() {
+                    "kampflos" if beendet => MatchResult::Walkover,
+                    "aufgabe" if beendet => MatchResult::Retired,
+                    "disqualifikation" if beendet => MatchResult::Disqualified,
+                    _ => MatchResult::Normal,
+                },
+                status,
+                finished_at: None,
+                pause_ms: None,
+                preparation_call_ts: None,
+                preparation_hall: None,
+                preparation_call_rank: None,
+                scoring: scoring.clone(),
+            });
+        }
     }
     matches.sort_by_key(|m| m.id);
 
+    let ort_von = |f: i64| -> Option<i64> {
+        if !mehrere {
+            return None;
+        }
+        paket
+            .begegnungen
+            .iter()
+            .find(|b| b.hat_feld(f))
+            .map(|b| b.position)
+    };
     BtpSnapshot {
-        tournament_name: b.name.clone(),
+        tournament_name: if mehrere {
+            paket.spieltag.name.clone()
+        } else {
+            paket
+                .begegnungen
+                .first()
+                .map(|b| b.name.clone())
+                .unwrap_or_default()
+        },
         rest_minutes: None,
         matches,
         courts: felder.iter().map(|f| f.to_string()).collect(),
-        locations: Vec::new(),
+        locations: if mehrere {
+            paket
+                .begegnungen
+                .iter()
+                .map(|b| BtpLocation {
+                    id: b.position,
+                    name: b.name.clone(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
         court_infos: felder
             .iter()
             .map(|f| BtpCourt {
                 id: *f,
                 name: f.to_string(),
-                location_id: None,
+                location_id: ort_von(*f),
                 sort_order: *f,
             })
             .collect(),
@@ -353,9 +584,8 @@ pub fn abbilden(paket: &Paket) -> BtpSnapshot {
 /// **Positivliste:** je Person nur der Name. Lizenznummer und Personen-ID
 /// aus dem Paket gelangen nicht in die Sicht — sie geht an den Relay und
 /// steht auf einem Hallen-TV.
-pub fn sicht_aus(paket: &Paket) -> relay_proto::BegegnungSicht {
+pub fn sicht_aus(paket: &Paket, b: &PaketBegegnung) -> relay_proto::BegegnungSicht {
     use relay_proto::{BegegnungSeite, BegegnungStatus, BegegnungZeile, SetAb};
-    let b = &paket.begegnung;
     let felder = 1..=paket.felder.clamp(1, 8);
     let scoring = zaehlformat(&paket.zaehlweise);
     let namen = |personen: &[PaketPerson], plaetze: usize| -> Vec<String> {
@@ -366,7 +596,7 @@ pub fn sicht_aus(paket: &Paket) -> relay_proto::BegegnungSicht {
             .filter(|n| !n.is_empty())
             .collect()
     };
-    let spiele = paket
+    let spiele = b
         .spiele
         .iter()
         .map(|s| {
@@ -376,12 +606,15 @@ pub fn sicht_aus(paket: &Paket) -> relay_proto::BegegnungSicht {
             // das es gibt.
             let status = match s.status.as_str() {
                 "beendet" => BegegnungStatus::Beendet,
-                "laeuft" if s.feld.is_some_and(|f| felder.contains(&f)) => BegegnungStatus::Laeuft,
+                "laeuft" if s.feld.is_some_and(|f| felder.contains(&f) && b.hat_feld(f)) => {
+                    BegegnungStatus::Laeuft
+                }
                 _ => BegegnungStatus::Offen,
             };
             let beendet = status == BegegnungStatus::Beendet;
             BegegnungZeile {
-                nr: s.nr,
+                // Die Match-ID: über sie mischen Host und Relay den Live-Stand.
+                nr: s.mid,
                 disziplin: s.disziplin.trim().to_string(),
                 doppel,
                 heim: namen(&s.heim, plaetze),
@@ -407,6 +640,13 @@ pub fn sicht_aus(paket: &Paket) -> relay_proto::BegegnungSicht {
         })
         .collect();
     let mut sicht = relay_proto::BegegnungSicht {
+        // Position nur im Hallenspieltag: Mit einer Begegnung bleibt die
+        // Sicht in der Form von ADR 0109.
+        position: if paket.mehrere() {
+            u8::try_from(b.position).unwrap_or(0)
+        } else {
+            0
+        },
         heim: b.heim.trim().to_string(),
         gast: b.gast.trim().to_string(),
         staffel: b.staffel.trim().to_string(),
@@ -422,14 +662,50 @@ pub fn sicht_aus(paket: &Paket) -> relay_proto::BegegnungSicht {
     sicht
 }
 
-/// Sicht des zuletzt gelesenen Pakets. `None`, solange kein Punktspiel
-/// geladen oder noch kein Paket gelesen ist. Fragt badhub **nicht** — den
-/// Abruf macht [`stand`] im Takt der Sync-Schleife.
-pub fn begegnung_sicht() -> Option<relay_proto::BegegnungSicht> {
+/// Eine Begegnung des Spieltags, wie das Monitor-Panel sie zur Auswahl
+/// anbietet (Position und Name, ADR 0110).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BegegnungKurz {
+    pub position: u8,
+    pub name: String,
+}
+
+/// Die Begegnungen des zuletzt gelesenen Pakets (leer ohne Punktspiel).
+pub fn begegnungen_kurz() -> Vec<BegegnungKurz> {
     zustand()
         .as_ref()
         .and_then(|z| z.paket.as_ref())
-        .map(sicht_aus)
+        .map(|p| {
+            p.begegnungen
+                .iter()
+                .map(|b| BegegnungKurz {
+                    position: u8::try_from(b.position).unwrap_or(0),
+                    name: b.name.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Sichten aller Begegnungen eines Pakets, in Positionsreihenfolge.
+pub fn sichten_aus(paket: &Paket) -> Vec<relay_proto::BegegnungSicht> {
+    paket
+        .begegnungen
+        .iter()
+        .take(MAX_BEGEGNUNGEN)
+        .map(|b| sicht_aus(paket, b))
+        .collect()
+}
+
+/// Sichten des zuletzt gelesenen Pakets. Leer, solange kein Punktspiel
+/// geladen oder noch kein Paket gelesen ist. Fragt badhub **nicht** — den
+/// Abruf macht [`stand`] im Takt der Sync-Schleife.
+pub fn begegnung_sichten() -> Vec<relay_proto::BegegnungSicht> {
+    zustand()
+        .as_ref()
+        .and_then(|z| z.paket.as_ref())
+        .map(sichten_aus)
+        .unwrap_or_default()
 }
 
 /// Was die Monitoransicht „Begegnung“ im LAN zeigt: die Sicht, dazu der
@@ -443,6 +719,27 @@ pub fn begegnung_anzeige(
     let Some(sicht) = sicht else {
         return relay_proto::BegegnungAnzeige::default();
     };
+    let live = live_stand(tablet);
+    relay_proto::begegnung_anzeige(Some(sicht), |nr| live.get(&nr).cloned())
+}
+
+/// Anzeige aller Begegnungen eines Hallenspieltags im LAN (ADR 0110) —
+/// dieselbe Rechnung wie am Relay (`relay_proto::spieltag_anzeige`).
+pub fn spieltag_anzeige(
+    sichten: &[relay_proto::BegegnungSicht],
+    tablet: &crate::tablet::state::TabletState,
+) -> relay_proto::SpieltagAnzeige {
+    if sichten.is_empty() {
+        return relay_proto::SpieltagAnzeige::default();
+    }
+    let live = live_stand(tablet);
+    relay_proto::spieltag_anzeige(sichten, |nr| live.get(&nr).cloned())
+}
+
+/// Live-Stand der Tablets je Match-ID.
+fn live_stand(
+    tablet: &crate::tablet::state::TabletState,
+) -> std::collections::HashMap<i64, relay_proto::BegegnungLive> {
     let mut live: std::collections::HashMap<i64, relay_proto::BegegnungLive> =
         std::collections::HashMap::new();
     // Nach Feld sortiert: Tragen zwei Felder dieselbe Match-ID, gilt das
@@ -458,21 +755,40 @@ pub fn begegnung_anzeige(
                     .collect(),
             });
     }
-    relay_proto::begegnung_anzeige(Some(sicht), |nr| live.get(&nr).cloned())
+    live
 }
 
 // ── Meldungen ───────────────────────────────────────────────────────────────
 
 /// Zustand eines Spiels, wie ihn `POST /begegnung/spiel` erwartet. Immer der
 /// ganze Zustand, nie eine Änderung — wiederholt gesendet ergibt er dasselbe.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+///
+/// `mid` ist die Match-ID. Auf dem Draht heißt sie `mid` (Schema 2) bzw. bei
+/// einem Paket aus Schema 1 `nr` (dort ist die Match-ID die Spielnummer).
+#[derive(Debug, Clone, PartialEq)]
 pub struct Meldung {
-    pub nr: i64,
+    pub mid: i64,
     pub status: &'static str,
     pub feld: Option<i64>,
     pub saetze: Vec<[i64; 2]>,
     pub sieger: Option<&'static str>,
     pub ausgang: &'static str,
+    /// Für badhub vor dem Hallenspieltag (Schema 1): als `nr` senden.
+    pub alt: bool,
+}
+
+impl Serialize for Meldung {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut m = ser.serialize_struct("Meldung", 6)?;
+        m.serialize_field(if self.alt { "nr" } else { "mid" }, &self.mid)?;
+        m.serialize_field("status", self.status)?;
+        m.serialize_field("feld", &self.feld)?;
+        m.serialize_field("saetze", &self.saetze)?;
+        m.serialize_field("sieger", &self.sieger)?;
+        m.serialize_field("ausgang", self.ausgang)?;
+        m.end()
+    }
 }
 
 fn saetze(s: &[(i64, i64)]) -> Vec<[i64; 2]> {
@@ -487,48 +803,96 @@ fn saetze(s: &[(i64, i64)]) -> Vec<[i64; 2]> {
 /// - Freigabe (`match_id` leer): das Spiel, das auf dem Feld läuft, wird
 ///   wieder offen. Liegt dort kein laufendes Spiel (etwa nach dem Ergebnis),
 ///   ist nichts zu melden.
+/// - Hallenspieltag: Ein Aufruf auf ein Feld außerhalb der Begegnung des
+///   Spiels geht nicht hinaus (badhub lehnte ihn ab), ebenso Spiele einer
+///   Begegnung, die nuLiga schon als gespielt führt. Beides steht in
+///   [`feld_fehler`].
 pub fn feld_meldungen(paket: &Paket, courts: &[proto::CourtAssignment]) -> Vec<Meldung> {
     let aufgerufen: Vec<i64> = courts.iter().filter_map(|c| c.match_id).collect();
     let mut meldungen = Vec::new();
     for c in courts.iter().filter(|c| c.match_id.is_none()) {
-        for s in paket.spiele.iter().filter(|s| {
-            s.status == "laeuft" && s.feld == Some(c.court_id) && !aufgerufen.contains(&s.nr)
+        for (b, s) in paket.alle_spiele().filter(|(_, s)| {
+            s.status == "laeuft" && s.feld == Some(c.court_id) && !aufgerufen.contains(&s.mid)
         }) {
+            if !b.steuerbar {
+                continue;
+            }
             meldungen.push(Meldung {
-                nr: s.nr,
+                mid: s.mid,
                 status: "offen",
                 feld: None,
                 saetze: Vec::new(),
                 sieger: None,
                 ausgang: "normal",
+                alt: paket.alt,
             });
         }
     }
     for c in courts {
         let Some(id) = c.match_id else { continue };
-        let Some(s) = paket.spiele.iter().find(|s| s.nr == id) else {
+        let Some((b, s)) = paket.spiel(id) else {
             continue;
         };
         if s.status == "beendet" || (s.status == "laeuft" && s.feld == Some(c.court_id)) {
             continue;
         }
+        if !b.steuerbar || !b.hat_feld(c.court_id) {
+            continue;
+        }
         meldungen.push(Meldung {
-            nr: s.nr,
+            mid: s.mid,
             status: "laeuft",
             feld: Some(c.court_id),
             saetze: saetze(&s.saetze),
             sieger: None,
             ausgang: "normal",
+            alt: paket.alt,
         });
     }
     meldungen
 }
 
+/// Aufrufe, die [`feld_meldungen`] nicht meldet, weil sie gegen den
+/// Hallenspieltag verstoßen — als Text für die Turnierleitung. Leer, wenn
+/// alles passt.
+pub fn feld_fehler(paket: &Paket, courts: &[proto::CourtAssignment]) -> Vec<String> {
+    let mut fehler = Vec::new();
+    for c in courts {
+        let Some((b, s)) = c.match_id.and_then(|id| paket.spiel(id)) else {
+            continue;
+        };
+        if s.status == "beendet" || (s.status == "laeuft" && s.feld == Some(c.court_id)) {
+            continue;
+        }
+        if !b.steuerbar {
+            fehler.push(format!(
+                "{} ({}) ist in nuLiga bereits als gespielt eingetragen.",
+                s.disziplin.trim(),
+                b.name
+            ));
+        } else if !b.hat_feld(c.court_id) {
+            let bis = b.feld_von + b.felder - 1;
+            let bereich = if bis > b.feld_von {
+                format!("die Felder {}–{bis}", b.feld_von)
+            } else {
+                format!("Feld {}", b.feld_von)
+            };
+            fehler.push(format!(
+                "{} ({}) gehört auf {bereich}, nicht auf Feld {}.",
+                s.disziplin.trim(),
+                b.name,
+                c.court_id
+            ));
+        }
+    }
+    fehler
+}
+
 /// Meldung für ein Ergebnis. `score_status` wie in BTP: 1 = kampflos,
 /// 2 = Aufgabe, 3 = Disqualifikation, sonst regulär.
-pub fn ergebnis_meldung(update: &proto::MatchUpdate) -> Meldung {
+pub fn ergebnis_meldung(paket: &Paket, update: &proto::MatchUpdate) -> Meldung {
     Meldung {
-        nr: update.btp_match_id,
+        mid: update.btp_match_id,
         status: "beendet",
         feld: None,
         saetze: saetze(&update.sets),
@@ -539,6 +903,7 @@ pub fn ergebnis_meldung(update: &proto::MatchUpdate) -> Meldung {
             3 => "disqualifikation",
             _ => "normal",
         },
+        alt: paket.alt,
     }
 }
 
@@ -626,14 +991,32 @@ fn status_fehler(status: reqwest::StatusCode) -> ApiFehler {
     }
 }
 
+/// Liest ein Paket. Schema 2 (Hallenspieltag) ist der Normalfall; ein
+/// badhub vor dem Hallenspieltag überliest `?schema=2` und liefert Schema 1
+/// — das wird zu einem Spieltag mit einer Begegnung, Meldungen gehen dann
+/// mit `nr`.
 fn paket_lesen(text: &[u8]) -> Result<Paket, ApiFehler> {
-    let paket: Paket = serde_json::from_slice(text).map_err(|e| {
+    let format = |e: serde_json::Error| {
         ApiFehler::Format(format!(
             "Punktspiel, Zeile {} Spalte {}",
             e.line(),
             e.column()
         ))
-    })?;
+    };
+    #[derive(Deserialize)]
+    struct Kopf {
+        schema: u32,
+    }
+    let kopf: Kopf = serde_json::from_slice(text).map_err(format)?;
+    let paket = if kopf.schema == 1 {
+        serde_json::from_slice::<PaketV1>(text)
+            .map_err(format)?
+            .zu_paket()
+    } else {
+        let mut p: Paket = serde_json::from_slice(text).map_err(format)?;
+        p.ergaenzen();
+        p
+    };
     paket.pruefen().map_err(ApiFehler::Format)?;
     Ok(paket)
 }
@@ -649,6 +1032,10 @@ struct KoppelnAnfrage<'a> {
 struct KoppelnAntwort {
     token: String,
     begegnung: KoppelnBegegnung,
+    /// Hallenspieltag (badhub ADR-0102). Fehlt bei badhub vor dem
+    /// Hallenspieltag — dann ist die Begegnung der Spieltag.
+    #[serde(default)]
+    spieltag: Option<KoppelnBegegnung>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -706,7 +1093,7 @@ async fn api_begegnung(
     etag: Option<&str>,
 ) -> Result<Option<(Paket, Option<String>)>, ApiFehler> {
     let mut anfrage = client(Duration::from_secs(15))?
-        .get(format!("{basis}/begegnung"))
+        .get(format!("{basis}/begegnung?schema=2"))
         .bearer_auth(token)
         .header("Accept", "application/json");
     if let Some(e) = etag {
@@ -741,7 +1128,7 @@ async fn api_melden(
 ) -> Result<(Paket, Option<String>), ApiFehler> {
     let body = serde_json::to_vec(meldung).map_err(|e| ApiFehler::Format(e.to_string()))?;
     let antwort = client(Duration::from_secs(15))?
-        .post(format!("{basis}/begegnung/spiel"))
+        .post(format!("{basis}/begegnung/spiel?schema=2"))
         .bearer_auth(token)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json")
@@ -849,12 +1236,14 @@ fn zugang() -> Result<(String, String, Option<String>, u64), String> {
 
 /// Übernimmt ein Paket. `abruf_von` = Stand des Meldungszählers, als der
 /// Abruf losging (`None` = Antwort auf eine eigene Meldung, immer aktuell).
-fn uebernehmen(paket: Paket, etag: Option<String>, abruf_von: Option<u64>) {
+/// `false`, wenn das Paket zu einem anderen Spieltag gehört.
+fn uebernehmen(paket: Paket, etag: Option<String>, abruf_von: Option<u64>) -> bool {
     if let Some(z) = zustand().as_mut() {
-        // Ein Paket einer anderen Begegnung kann nur ein Serverfehler sein —
-        // nie anzeigen, was nicht gekoppelt ist.
-        if !paket.begegnung.uuid.eq_ignore_ascii_case(&z.uuid) {
-            return;
+        // Ein Paket eines anderen Spieltags kann nur ein Serverfehler oder
+        // eine Kopplung von vor dem Hallenspieltag sein — nie anzeigen, was
+        // nicht gekoppelt ist.
+        if !paket.kennung().eq_ignore_ascii_case(&z.uuid) {
+            return false;
         }
         match abruf_von {
             // Seit dem Start des Abrufs kam eine Meldung dazwischen: der
@@ -871,7 +1260,10 @@ fn uebernehmen(paket: Paket, etag: Option<String>, abruf_von: Option<u64>) {
             }
         }
     }
+    true
 }
+
+const FREMDER_SPIELTAG: &str = "badhub liefert einen anderen Spieltag als gekoppelt — vermutlich wurde die Begegnung mit einer anderen zu einem Hallenspieltag zusammengelegt. In Mein Badhub unter Live-Scoring einen neuen Code erzeugen und neu koppeln.";
 
 /// Lädt das gekoppelte Punktspiel beim Start der Übertragung. `false`, wenn
 /// keines gekoppelt ist oder das Gerätetoken fehlt.
@@ -920,7 +1312,11 @@ pub fn schreiben_moeglich() -> bool {
 pub async fn stand() -> Result<BtpSnapshot, String> {
     let (basis, token, etag, von) = zugang()?;
     match api_begegnung(&basis, &token, etag.as_deref()).await {
-        Ok(Some((paket, etag))) => uebernehmen(paket, etag, Some(von)),
+        Ok(Some((paket, etag))) => {
+            if !uebernehmen(paket, etag, Some(von)) {
+                return Err(FREMDER_SPIELTAG.into());
+            }
+        }
         Ok(None) => {}
         Err(e @ (ApiFehler::Zugang | ApiFehler::Beendet)) => return Err(e.to_string()),
         Err(e) => {
@@ -955,7 +1351,9 @@ async fn melden_aus(bauen: impl FnOnce(&Paket) -> Vec<Meldung>) -> Result<(), St
         let (paket, etag) = api_melden(&basis, &token, &m)
             .await
             .map_err(|e| e.to_string())?;
-        uebernehmen(paket, etag, None);
+        if !uebernehmen(paket, etag, None) {
+            return Err(FREMDER_SPIELTAG.into());
+        }
     }
     Ok(())
 }
@@ -967,14 +1365,27 @@ fn paket_kopie() -> Result<Paket, String> {
         .ok_or_else(|| NICHT_GELADEN.to_string())
 }
 
-/// Feldvergabe an badhub melden.
+/// Feldvergabe an badhub melden. Aufrufe, die der Hallenspieltag nicht
+/// zulässt (Feld einer anderen Begegnung), gehen nicht hinaus; die übrigen
+/// schon. Danach meldet die Funktion sie als Fehler — die Turnierleitung
+/// sieht den Grund, und das Spiel bleibt, wo badhub es führt.
 pub async fn feld_vergabe(courts: &[proto::CourtAssignment]) -> Result<(), String> {
-    melden_aus(|paket| feld_meldungen(paket, courts)).await
+    let mut fehler = Vec::new();
+    melden_aus(|paket| {
+        fehler = feld_fehler(paket, courts);
+        feld_meldungen(paket, courts)
+    })
+    .await?;
+    if fehler.is_empty() {
+        Ok(())
+    } else {
+        Err(fehler.join(" "))
+    }
 }
 
 /// Ergebnis an badhub melden.
 pub async fn ergebnis(update: &proto::MatchUpdate) -> Result<(), String> {
-    melden_aus(|_| vec![ergebnis_meldung(update)]).await
+    melden_aus(|paket| vec![ergebnis_meldung(paket, update)]).await
 }
 
 /// Meldungen für den laufenden Punktestand: je laufendem Spiel eine, wenn der
@@ -985,22 +1396,22 @@ pub fn punktestand_meldungen(
     stand_am_feld: impl Fn(i64) -> Option<(i64, Vec<(i64, i64)>)>,
 ) -> Vec<Meldung> {
     paket
-        .spiele
-        .iter()
-        .filter(|s| s.status == "laeuft")
-        .filter_map(|s| {
+        .alle_spiele()
+        .filter(|(b, s)| s.status == "laeuft" && b.steuerbar)
+        .filter_map(|(_, s)| {
             let feld = s.feld?;
-            let (nr, saetze_jetzt) = stand_am_feld(feld)?;
-            if nr != s.nr || saetze_jetzt.is_empty() || saetze_jetzt == s.saetze {
+            let (mid, saetze_jetzt) = stand_am_feld(feld)?;
+            if mid != s.mid || saetze_jetzt.is_empty() || saetze_jetzt == s.saetze {
                 return None;
             }
             Some(Meldung {
-                nr: s.nr,
+                mid: s.mid,
                 status: "laeuft",
                 feld: Some(feld),
                 saetze: saetze(&saetze_jetzt),
                 sieger: None,
                 ausgang: "normal",
+                alt: paket.alt,
             })
         })
         .collect()
@@ -1215,6 +1626,8 @@ pub struct Kopplung {
     pub felder: i64,
     /// Spiele, deren Aufstellung noch nicht vollständig ist.
     pub offen: usize,
+    /// Begegnungen des Spieltags (1 = ein Punktspiel wie bisher).
+    pub begegnungen: usize,
 }
 
 /// Löst einen Kopplungscode ein, legt das Gerätetoken verschlüsselt ab und
@@ -1237,7 +1650,10 @@ pub async fn koppeln(
     let antwort = api_koppeln(basis, &code, install_id, geraet_name)
         .await
         .map_err(|e| e.to_string())?;
-    let uuid = antwort.begegnung.uuid.to_ascii_lowercase();
+    // Gekoppelt wird der Spieltag; ohne Angabe (badhub vor dem
+    // Hallenspieltag) ist die Begegnung der Spieltag.
+    let ziel = antwort.spieltag.as_ref().unwrap_or(&antwort.begegnung);
+    let uuid = ziel.uuid.to_ascii_lowercase();
     // Die Kennung ist zugleich die GUID des Livetickers — nur eine echte GUID
     // gilt dort (sonst liefe der Ticker unter einem alten Turnier weiter).
     if !super::badhub::uuid_gueltig(&uuid) || crate::config::kanonische_guid(&uuid).is_none() {
@@ -1247,28 +1663,35 @@ pub async fn koppeln(
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| ApiFehler::Format("leeres Paket".into()).to_string())?;
-    if !paket.begegnung.uuid.eq_ignore_ascii_case(&uuid) {
-        return Err(ApiFehler::Format("Paket einer anderen Begegnung".into()).to_string());
+    if !paket.kennung().eq_ignore_ascii_case(&uuid) {
+        return Err(ApiFehler::Format("Paket eines anderen Spieltags".into()).to_string());
     }
     token_speichern(daten, &uuid, &antwort.token)?;
     let offen = paket
-        .spiele
-        .iter()
-        .filter(|s| {
+        .alle_spiele()
+        .filter(|(_, s)| {
             let plaetze = if s.art == "single" { 1 } else { 2 };
             s.heim.len() < plaetze || s.gast.len() < plaetze
         })
         .count();
+    // Mit mehreren Begegnungen heißt die Kopplung wie der Spieltag, sonst
+    // wie die Begegnung (wie bisher).
+    let name = if paket.mehrere() && !paket.spieltag.name.trim().is_empty() {
+        paket.spieltag.name.clone()
+    } else {
+        antwort.begegnung.name.clone()
+    };
     Ok(Kopplung {
         punktspiel: PunktspielConfig {
             uuid,
-            name: antwort.begegnung.name,
+            name,
             basis: basis.to_string(),
             geraet_name: geraet_name.trim().to_string(),
         },
-        spiele: paket.spiele.len(),
+        spiele: paket.alle_spiele().count(),
         felder: paket.felder,
         offen,
+        begegnungen: paket.begegnungen.len(),
     })
 }
 

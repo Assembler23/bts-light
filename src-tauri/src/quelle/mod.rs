@@ -22,10 +22,13 @@ use crate::tablet::state::TabletState;
 /// `punktspiel-monitoransicht`) — nur bei der Quelle Punktspiel. Bei einem
 /// Turnier `None`, auch wenn aus einem früheren Punktspiel noch ein Paket
 /// im Speicher liegt: Die Ansicht zeigt dann ihren Hinweis.
-pub fn begegnung_sicht(config: &AppConfig) -> Option<relay_proto::BegegnungSicht> {
+///
+/// Im Hallenspieltag (ADR 0110) je Begegnung eine Sicht, in
+/// Positionsreihenfolge; leer = keine Ansicht.
+pub fn begegnung_sichten(config: &AppConfig) -> Vec<relay_proto::BegegnungSicht> {
     match config.quelle {
-        QuelleArt::Punktspiel => punktspiel::begegnung_sicht(),
-        QuelleArt::Badhub | QuelleArt::Btp => None,
+        QuelleArt::Punktspiel => punktspiel::begegnung_sichten(),
+        QuelleArt::Badhub | QuelleArt::Btp => Vec::new(),
     }
 }
 

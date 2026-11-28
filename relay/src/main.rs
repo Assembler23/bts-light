@@ -77,6 +77,8 @@ const STREAM_WERBUNG_HTML: &str = include_str!("../../src-tauri/assets/stream-we
 const PREPARATION_HTML: &str = include_str!("../../src-tauri/assets/preparation.html");
 /// Monitoransicht „Begegnung“ für Punktspiele (Spec punktspiel-monitoransicht).
 const BEGEGNUNG_HTML: &str = include_str!("../../src-tauri/assets/begegnung.html");
+/// Zwei Begegnungen nebeneinander und alle kompakt (Hallenspieltag, ADR 0110).
+const SPIELTAG_HTML: &str = include_str!("../../src-tauri/assets/spieltag.html");
 
 /// Die Vollbild-Werbe-Anzeige (Rotation) – dieselbe Datei wie im LAN. Leitet
 /// ihren Basis-Pfad aus der eigenen URL ab, läuft also unter `/{ns}/info/ad`.
@@ -351,10 +353,10 @@ fn host_frame_deckeln(frame: HostFrame) -> (Option<HostFrame>, Option<&'static s
                 .then_some("TL-Zugang über 256 Zeichen — dieser Eintrag ausgelassen");
             (Some(HostFrame::TlAuth { devices }), hinweis)
         }
-        HostFrame::Begegnung { sicht } => {
+        HostFrame::Begegnung { sicht, mut sichten } => {
             // Der Relay vertraut dem Host nicht: Texte kürzen, Listen kappen.
-            // Passt die Sicht danach nicht unter die Obergrenze, gilt „kein
-            // Punktspiel“ — ehrliche Fehlanzeige statt einer halben Begegnung.
+            // Passt eine Sicht danach nicht unter die Obergrenze, fällt sie
+            // weg — ehrliche Fehlanzeige statt einer halben Begegnung.
             let mut hinweis = None;
             let sicht = sicht.and_then(|mut s| {
                 s.deckeln();
@@ -365,7 +367,11 @@ fn host_frame_deckeln(frame: HostFrame) -> (Option<HostFrame>, Option<&'static s
                     None
                 }
             });
-            (Some(HostFrame::Begegnung { sicht }), hinweis)
+            // Hallenspieltag (ADR 0110): höchstens vier Sichten, jede gedeckelt.
+            if relay_proto::sichten_deckeln(&mut sichten) {
+                hinweis = Some("Begegnungen des Spieltags gekappt oder über 16 KiB — verworfen");
+            }
+            (Some(HostFrame::Begegnung { sicht, sichten }), hinweis)
         }
         andere => (Some(andere), None),
     }
@@ -1049,10 +1055,11 @@ struct Namespace {
     /// die Slave-Spielübersicht + den Nachruf am Slave (Cluster C Stufe 2).
     /// Vom Host via `HostFrame::Prepared` gepusht; ersetzt jeweils die Liste.
     prepared: Vec<relay_proto::PreparedMatch>,
-    /// Begegnung eines Punktspiels für die Monitoransicht „Begegnung“ (Spec
-    /// punktspiel-monitoransicht, ADR 0109). Vom Host bei Änderung gepusht;
-    /// `None` = kein Punktspiel. Positivliste ohne Personenschlüssel.
-    begegnung: Option<relay_proto::BegegnungSicht>,
+    /// Begegnungen eines Punktspiels bzw. Hallenspieltags für die
+    /// Monitoransichten „Begegnung“ (ADR 0109) und „Spieltag“ (ADR 0110).
+    /// Vom Host bei Änderung gepusht; leer = kein Punktspiel. Positivliste
+    /// ohne Personenschlüssel, höchstens vier.
+    begegnungen: Vec<relay_proto::BegegnungSicht>,
     /// Meetingpoint-Stand aller Hallen (Spec `meetingpoint-spielbereit`),
     /// vom Host bei Änderung gepusht; je Seite auf die Halle zugeschnitten.
     meetingpoint: relay_proto::MeetingpointView,
@@ -1354,7 +1361,7 @@ impl Namespace {
             court_labels: HashMap::new(),
             court_hall: HashMap::new(),
             prepared: Vec::new(),
-            begegnung: None,
+            begegnungen: Vec::new(),
             meetingpoint: relay_proto::MeetingpointView::default(),
             freetext: Vec::new(),
             slaves: HashMap::new(),
@@ -1470,7 +1477,7 @@ impl Namespace {
         self.court_hall.clear();
         self.courts.clear();
         self.prepared.clear();
-        self.begegnung = None;
+        self.begegnungen.clear();
         self.freetext.clear();
         self.meetingpoint = relay_proto::MeetingpointView::default();
         // Bilder und Logo geben dabei ihren Anteil am Bilder-Budget zurück.
@@ -1699,6 +1706,10 @@ fn router(broker: Broker, tl_an: bool) -> Router {
         )
         .route("/{ns}/info/begegnung", get(begegnung_page))
         .route("/{ns}/info/begegnung/state", get(begegnung_state))
+        .route("/{ns}/info/begegnung/{nr}", get(begegnung_nr_page))
+        .route("/{ns}/info/begegnungen/{paar}", get(spieltag_paar_page))
+        .route("/{ns}/info/spieltag", get(spieltag_page))
+        .route("/{ns}/info/spieltag/state", get(spieltag_state))
         .route("/{ns}/info/preparation", get(preparation_page))
         .route("/{ns}/info/preparation/state", get(preparation_state))
         .route("/{ns}/info/ad", get(ad_page))
@@ -2227,6 +2238,9 @@ async fn monitor_device_state(
         Some(
             t @ (relay_proto::MonitorTarget::InfoPreparation
             | relay_proto::MonitorTarget::InfoBegegnung
+            | relay_proto::MonitorTarget::InfoBegegnungNr { .. }
+            | relay_proto::MonitorTarget::InfoBegegnungen { .. }
+            | relay_proto::MonitorTarget::InfoSpieltag
             | relay_proto::MonitorTarget::AdRotation
             | relay_proto::MonitorTarget::InfoOverview { .. }),
         ) => {
@@ -3575,13 +3589,19 @@ async fn begegnung_page(Path(ns): Path<String>) -> impl IntoResponse {
 /// über die Feldnummer in der Sicht: Liegt auf dem Feld schon ein anderes
 /// Spiel, darf dessen Stand nicht in die alte Zeile rutschen. Ohne Stand am
 /// Feld bleibt die Zeile bei den Sätzen aus der Sicht.
-fn begegnung_anzeige_von(n: &Namespace) -> relay_proto::BegegnungAnzeige {
+fn begegnung_anzeige_von(n: &Namespace, position: u8) -> relay_proto::BegegnungAnzeige {
     // Ohne Sicht nichts nachschlagen — die Route wird im Sekundentakt gefragt.
-    if n.begegnung.is_none() {
+    let Some(sicht) = relay_proto::sicht_an(&n.begegnungen, position) else {
         return relay_proto::BegegnungAnzeige::default();
-    }
-    // Einmal umkehren statt je Spiel alle Felder abzusuchen. Tragen zwei
-    // Felder dieselbe Match-ID, gilt das kleinere Feld.
+    };
+    let live = live_von(n);
+    relay_proto::begegnung_anzeige(Some(sicht), live)
+}
+
+/// Live-Stand je Match-ID aus den Feldern des Namespace. Einmal umkehren
+/// statt je Spiel alle Felder abzusuchen; tragen zwei Felder dieselbe
+/// Match-ID, gilt das kleinere Feld.
+fn live_von(n: &Namespace) -> impl Fn(i64) -> Option<relay_proto::BegegnungLive> + '_ {
     let mut feld_von: HashMap<i64, i64> = HashMap::with_capacity(n.court_matches.len());
     for (feld, brief) in &n.court_matches {
         feld_von
@@ -3589,27 +3609,62 @@ fn begegnung_anzeige_von(n: &Namespace) -> relay_proto::BegegnungAnzeige {
             .and_modify(|f| *f = (*f).min(*feld))
             .or_insert(*feld);
     }
-    relay_proto::begegnung_anzeige(n.begegnung.as_ref(), |nr| {
+    move |nr| {
         let feld = *feld_von.get(&nr)?;
         let saetze = n.court_scores.get(&feld)?.clone();
         Some(relay_proto::BegegnungLive {
             feld: Some(feld),
             saetze,
         })
-    })
+    }
 }
 
-/// Marke der Begegnungs-Antwort (Muster [`bild_marke`]).
-fn begegnung_marke(rumpf: &str) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    rumpf.hash(&mut hasher);
-    format!("\"beg-{}-{:x}\"", rumpf.len(), hasher.finish())
+/// Anzeige aller Begegnungen eines Hallenspieltags (ADR 0110).
+fn spieltag_anzeige_von(n: &Namespace) -> relay_proto::SpieltagAnzeige {
+    if n.begegnungen.is_empty() {
+        return relay_proto::SpieltagAnzeige::default();
+    }
+    relay_proto::spieltag_anzeige(&n.begegnungen, live_von(n))
 }
 
-/// Stand der Monitoransicht „Begegnung“ — dieselbe Form wie im LAN
-/// (`/info/begegnung/state`). Ohne Sicht vom Host: `aktiv: false`.
-async fn begegnung_state(
+/// Seite einer bestimmten Begegnung (`/{ns}/info/begegnung/<n>`): dieselbe
+/// Seite wie ohne Nummer, sie liest die Position aus ihrer Adresse.
+async fn begegnung_nr_page(Path((ns, nr)): Path<(String, String)>) -> impl IntoResponse {
+    if !valid_namespace(&ns) || !position_gueltig(&nr) {
+        return (StatusCode::NOT_FOUND, "Unbekannte Seite").into_response();
+    }
+    ([(header::CACHE_CONTROL, "no-store")], Html(BEGEGNUNG_HTML)).into_response()
+}
+
+/// Positionsangabe einer Adresse: 1 bis `MAX_BEGEGNUNGEN`.
+fn position_gueltig(text: &str) -> bool {
+    text.parse::<u8>()
+        .is_ok_and(|p| (1..=relay_proto::MAX_BEGEGNUNGEN as u8).contains(&p))
+}
+
+/// Zwei Begegnungen nebeneinander (`/{ns}/info/begegnungen/<n>,<m>`).
+async fn spieltag_paar_page(Path((ns, paar)): Path<(String, String)>) -> impl IntoResponse {
+    let teile: Vec<&str> = paar.split(',').collect();
+    if !valid_namespace(&ns)
+        || teile.is_empty()
+        || teile.len() > 2
+        || !teile.iter().all(|t| position_gueltig(t))
+    {
+        return (StatusCode::NOT_FOUND, "Unbekannte Seite").into_response();
+    }
+    ([(header::CACHE_CONTROL, "no-store")], Html(SPIELTAG_HTML)).into_response()
+}
+
+/// Alle Begegnungen kompakt (`/{ns}/info/spieltag`).
+async fn spieltag_page(Path(ns): Path<String>) -> impl IntoResponse {
+    if !valid_namespace(&ns) {
+        return (StatusCode::NOT_FOUND, "Unbekannter Namespace").into_response();
+    }
+    ([(header::CACHE_CONTROL, "no-store")], Html(SPIELTAG_HTML)).into_response()
+}
+
+/// Stand aller Begegnungen — dieselbe Form wie im LAN (`/info/spieltag/state`).
+async fn spieltag_state(
     State(broker): State<Broker>,
     Path(ns): Path<String>,
     headers: axum::http::HeaderMap,
@@ -3625,11 +3680,16 @@ async fn begegnung_state(
         ) {
             return antwort;
         }
-        map.get(&ns).map(begegnung_anzeige_von).unwrap_or_default()
+        map.get(&ns).map(spieltag_anzeige_von).unwrap_or_default()
     };
     let rumpf = serde_json::to_string(&anzeige).unwrap_or_else(|_| "{}".to_string());
+    marken_antwort(&headers, rumpf)
+}
+
+/// Antwort mit Marke (ETag) und 304, wenn die Seite den Stand schon hat.
+fn marken_antwort(headers: &axum::http::HeaderMap, rumpf: String) -> Response {
     let etag = begegnung_marke(&rumpf);
-    if marke_passt(&headers, &etag) {
+    if marke_passt(headers, &etag) {
         return (
             StatusCode::NOT_MODIFIED,
             [
@@ -3648,6 +3708,50 @@ async fn begegnung_state(
         rumpf,
     )
         .into_response()
+}
+
+/// Query der Begegnungs-Stand-Route: `pos` = Position im Hallenspieltag
+/// (Vorgabe 1). Andere Angaben (`device`) überliest sie.
+#[derive(serde::Deserialize, Default)]
+struct BegegnungQuery {
+    #[serde(default)]
+    pos: Option<u8>,
+}
+
+/// Marke der Begegnungs-Antwort (Muster [`bild_marke`]).
+fn begegnung_marke(rumpf: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    rumpf.hash(&mut hasher);
+    format!("\"beg-{}-{:x}\"", rumpf.len(), hasher.finish())
+}
+
+/// Stand der Monitoransicht „Begegnung“ — dieselbe Form wie im LAN
+/// (`/info/begegnung/state`). Ohne Sicht vom Host: `aktiv: false`.
+async fn begegnung_state(
+    State(broker): State<Broker>,
+    Path(ns): Path<String>,
+    Query(q): Query<BegegnungQuery>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if !valid_namespace(&ns) {
+        return (StatusCode::NOT_FOUND, "Unbekannter Namespace").into_response();
+    }
+    let anzeige = {
+        let map = broker.namespaces.lock().await;
+        if let Some(antwort) = sperre(
+            anzeige_lage(map.get(&ns), now_ms(), broker.start_ms),
+            &headers,
+        ) {
+            return antwort;
+        }
+        let position = q.pos.unwrap_or(1);
+        map.get(&ns)
+            .map(|n| begegnung_anzeige_von(n, position))
+            .unwrap_or_default()
+    };
+    let rumpf = serde_json::to_string(&anzeige).unwrap_or_else(|_| "{}".to_string());
+    marken_antwort(&headers, rumpf)
 }
 
 async fn preparation_page(Path(ns): Path<String>) -> impl IntoResponse {
@@ -7529,12 +7633,17 @@ async fn handle_host_frame(broker: &Broker, ns: &str, frame: HostFrame, sender: 
                 });
             }
         }
-        HostFrame::Begegnung { sicht } => {
+        HostFrame::Begegnung { sicht, sichten } => {
             // Schon gedeckelt (`host_frame_deckeln`). Jeder Push ersetzt den
             // Stand. Kein Anstoß über `/monitor-ws`: Die Seite fragt im
             // Sekundentakt mit Marke, und die Abonnenten „alle Felder“
             // (Übersicht, Kombi) zeigen die Begegnung nicht.
-            namespace.begegnung = sicht;
+            // Ein Host vor dem Hallenspieltag schickt nur `sicht`.
+            namespace.begegnungen = if sichten.is_empty() {
+                sicht.into_iter().collect()
+            } else {
+                sichten
+            };
         }
         HostFrame::Prepared { mut prepared } => {
             // Aufgerufene Spiele der fernen Hallen für die Slave-Spielübersicht
@@ -16677,6 +16786,7 @@ mod tests {
         let mut laeuft = beg_zeile(2, relay_proto::BegegnungStatus::Laeuft);
         laeuft.feld = Some(1);
         relay_proto::BegegnungSicht {
+            position: 0,
             heim: "TV Heim 2".into(),
             gast: "SV Gast 1".into(),
             staffel: "Bezirksklasse".into(),
@@ -16698,7 +16808,13 @@ mod tests {
         ns: &str,
         headers: axum::http::HeaderMap,
     ) -> (StatusCode, Option<String>, serde_json::Value) {
-        let r = begegnung_state(State(broker.clone()), Path(ns.to_string()), headers).await;
+        let r = begegnung_state(
+            State(broker.clone()),
+            Path(ns.to_string()),
+            Query(BegegnungQuery::default()),
+            headers,
+        )
+        .await;
         let status = r.status();
         let marke = r
             .headers()
@@ -16723,6 +16839,7 @@ mod tests {
 
         let frame = || HostFrame::Begegnung {
             sicht: Some(beg_sicht()),
+            sichten: vec![],
         };
         handle_host_frame(&broker, &ns, frame(), &host).await;
         // Übersicht und Kombi zeigen die Begegnung nicht — sie werden nicht
@@ -16731,12 +16848,21 @@ mod tests {
         {
             let map = broker.namespaces.lock().await;
             let n = map.get(&ns).unwrap();
-            assert_eq!(n.begegnung, Some(beg_sicht()));
+            assert_eq!(n.begegnungen, vec![beg_sicht()]);
             assert!(n.monitor_seq.is_empty(), "der Frame legt kein Feld an");
         }
         // `None` (kein Punktspiel mehr) räumt.
-        handle_host_frame(&broker, &ns, HostFrame::Begegnung { sicht: None }, &host).await;
-        assert!(broker.namespaces.lock().await[&ns].begegnung.is_none());
+        handle_host_frame(
+            &broker,
+            &ns,
+            HostFrame::Begegnung {
+                sicht: None,
+                sichten: vec![],
+            },
+            &host,
+        )
+        .await;
+        assert!(broker.namespaces.lock().await[&ns].begegnungen.is_empty());
     }
 
     #[tokio::test]
@@ -16756,6 +16882,7 @@ mod tests {
             &ns,
             HostFrame::Begegnung {
                 sicht: Some(beg_sicht()),
+                sichten: vec![],
             },
             &host,
         )
@@ -16828,6 +16955,7 @@ mod tests {
         let falsch = begegnung_state(
             State(broker.clone()),
             Path("kein-namespace".to_string()),
+            Query(BegegnungQuery::default()),
             axum::http::HeaderMap::new(),
         )
         .await;
@@ -16841,15 +16969,16 @@ mod tests {
             &ns,
             HostFrame::Begegnung {
                 sicht: Some(beg_sicht()),
+                sichten: vec![],
             },
             &host,
         )
         .await;
         let mut map = broker.namespaces.lock().await;
         let n = map.get_mut(&ns).unwrap();
-        assert!(n.begegnung.is_some());
+        assert!(!n.begegnungen.is_empty());
         n.leeren();
-        assert!(n.begegnung.is_none(), "Daten-Frist räumt die Begegnung");
+        assert!(n.begegnungen.is_empty(), "Daten-Frist räumt die Begegnung");
     }
 
     #[test]
@@ -16858,9 +16987,12 @@ mod tests {
         sicht.heim = "ä".repeat(999);
         sicht.spiele = vec![beg_zeile(1, relay_proto::BegegnungStatus::Offen); 40];
         sicht.spiele[0].heim = vec!["x".repeat(999); 5];
-        let (frame, hinweis) = host_frame_deckeln(HostFrame::Begegnung { sicht: Some(sicht) });
+        let (frame, hinweis) = host_frame_deckeln(HostFrame::Begegnung {
+            sicht: Some(sicht),
+            sichten: vec![],
+        });
         assert_eq!(hinweis, None);
-        let Some(HostFrame::Begegnung { sicht: Some(s) }) = frame else {
+        let Some(HostFrame::Begegnung { sicht: Some(s), .. }) = frame else {
             panic!("Sicht bleibt erhalten");
         };
         assert_eq!(s.heim.chars().count(), 80);
@@ -16869,8 +17001,163 @@ mod tests {
         assert_eq!(s.spiele[0].heim.len(), 2);
         assert!(s.passt());
         // `None` reist unverändert durch.
-        let (frame, _) = host_frame_deckeln(HostFrame::Begegnung { sicht: None });
-        assert_eq!(frame, Some(HostFrame::Begegnung { sicht: None }));
+        let (frame, _) = host_frame_deckeln(HostFrame::Begegnung {
+            sicht: None,
+            sichten: vec![],
+        });
+        assert_eq!(
+            frame,
+            Some(HostFrame::Begegnung {
+                sicht: None,
+                sichten: vec![]
+            })
+        );
+    }
+
+    // ───────── Hallenspieltag (ADR 0110) ─────────
+
+    fn beg_an(position: u8, heim: &str, mid: i64) -> relay_proto::BegegnungSicht {
+        let mut l = beg_zeile(mid, relay_proto::BegegnungStatus::Laeuft);
+        l.feld = Some(i64::from(position));
+        relay_proto::BegegnungSicht {
+            position,
+            heim: heim.into(),
+            spiele: vec![l],
+            ..beg_sicht()
+        }
+    }
+
+    #[tokio::test]
+    async fn spieltag_frame_traegt_alle_begegnungen_und_jede_seite_findet_ihre() {
+        let broker = Broker::new("https://example.test/bts-relay".into());
+        let ns = test_ns();
+        let (host, _hrx) = kanal_test();
+        register_host(&broker, &ns, &host).await;
+        handle_host_frame(
+            &broker,
+            &ns,
+            HostFrame::Begegnung {
+                sicht: Some(beg_an(1, "A", 101)),
+                sichten: vec![beg_an(1, "A", 101), beg_an(2, "B", 201)],
+            },
+            &host,
+        )
+        .await;
+        {
+            let mut map = broker.namespaces.lock().await;
+            let n = map.get_mut(&ns).unwrap();
+            assert_eq!(n.begegnungen.len(), 2);
+            // Feld 3 zählt Spiel 201 der zweiten Begegnung.
+            n.court_matches.insert(3, brief(201));
+            n.court_scores.insert(3, vec![SetAb { a: 7, b: 5 }]);
+        }
+        // Begegnung 2 über `?pos=2`.
+        let r = begegnung_state(
+            State(broker.clone()),
+            Path(ns.to_string()),
+            Query(BegegnungQuery { pos: Some(2) }),
+            axum::http::HeaderMap::new(),
+        )
+        .await;
+        let bytes = axum::body::to_bytes(r.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(j["heim"], serde_json::json!("B"));
+        assert_eq!(j["position"], serde_json::json!(2));
+        assert_eq!(j["spiele"][0]["feld"], serde_json::json!(3));
+        assert_eq!(
+            j["spiele"][0]["saetze"],
+            serde_json::json!([{"a": 7, "b": 5}])
+        );
+        // Ohne `pos`: Position 1 wie bisher.
+        let (_, _, j) = beg_stand(&broker, &ns, axum::http::HeaderMap::new()).await;
+        assert_eq!(j["heim"], serde_json::json!("A"));
+        // Alle zusammen.
+        let r = spieltag_state(
+            State(broker.clone()),
+            Path(ns.to_string()),
+            axum::http::HeaderMap::new(),
+        )
+        .await;
+        let bytes = axum::body::to_bytes(r.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(j["aktiv"], serde_json::json!(true));
+        let b = j["begegnungen"].as_array().unwrap();
+        assert_eq!(b.len(), 2);
+        assert_eq!(
+            b[1]["spiele"][0]["saetze"],
+            serde_json::json!([{"a": 7, "b": 5}])
+        );
+        assert!(b[0]["spiele"][0]["saetze"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn host_vor_dem_hallenspieltag_schickt_nur_die_sicht() {
+        let broker = Broker::new("https://example.test/bts-relay".into());
+        let ns = test_ns();
+        let (host, _hrx) = kanal_test();
+        register_host(&broker, &ns, &host).await;
+        let alt: HostFrame = serde_json::from_value(serde_json::json!({
+            "type": "begegnung",
+            "sicht": serde_json::to_value(beg_sicht()).unwrap(),
+        }))
+        .unwrap();
+        handle_host_frame(&broker, &ns, alt, &host).await;
+        let map = broker.namespaces.lock().await;
+        let n = map.get(&ns).unwrap();
+        assert_eq!(n.begegnungen, vec![beg_sicht()]);
+        assert_eq!(spieltag_anzeige_von(n).begegnungen.len(), 1);
+    }
+
+    #[test]
+    fn spieltag_frame_wird_auf_vier_gekappt() {
+        let (frame, hinweis) = host_frame_deckeln(HostFrame::Begegnung {
+            sicht: None,
+            sichten: (1..=6)
+                .map(|p| beg_an(p, "X", i64::from(p) * 100 + 1))
+                .collect(),
+        });
+        assert!(hinweis.is_some());
+        let Some(HostFrame::Begegnung { sichten, .. }) = frame else {
+            panic!("Frame bleibt");
+        };
+        assert_eq!(sichten.len(), relay_proto::MAX_BEGEGNUNGEN);
+    }
+
+    #[tokio::test]
+    async fn spieltag_seiten_pruefen_ihre_adresse() {
+        let ns = test_ns();
+        let ok = spieltag_paar_page(Path((ns.clone(), "1,2".into())))
+            .await
+            .into_response();
+        assert_eq!(ok.status(), StatusCode::OK);
+        for falsch in ["", "1,2,3", "0,1", "5", "a"] {
+            let r = spieltag_paar_page(Path((ns.clone(), falsch.into())))
+                .await
+                .into_response();
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{falsch:?}");
+        }
+        assert_eq!(
+            begegnung_nr_page(Path((ns.clone(), "2".into())))
+                .await
+                .into_response()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            begegnung_nr_page(Path((ns.clone(), "9".into())))
+                .await
+                .into_response()
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            spieltag_page(Path(ns)).await.into_response().status(),
+            StatusCode::OK
+        );
     }
 
     /// ADR 0109: Der Relay muss das Ziel kennen, bevor ein Client es zuweist
@@ -16908,6 +17195,43 @@ mod tests {
         // Die Seite selbst wird ausgeliefert.
         let seite = begegnung_page(Path(NS.to_string())).await.into_response();
         assert_eq!(seite.status(), StatusCode::OK);
+    }
+
+    /// ADR 0110: Die Ziele des Hallenspieltags werden angenommen und leiten um.
+    #[tokio::test]
+    async fn spieltag_ziele_werden_angenommen_und_leiten_um() {
+        const NS: &str = "a1b2c3d4-e5f6-7890-abcd-ef1234567892";
+        let broker = Broker::new("https://example.test/bts-relay".into());
+        let (host, _hrx) = kanal_test();
+        register_host(&broker, NS, &host).await;
+        let control: relay_proto::MonitorControl = serde_json::from_str(
+            r#"{"assignments":{},"targets":{"a":{"kind":"info_begegnung_nr","position":2},"b":{"kind":"info_begegnungen","positionen":[1,2]},"c":{"kind":"info_spieltag"}},"commands":{}}"#,
+        )
+        .expect("Relay kennt die Ziele");
+        let up =
+            monitor_control_upload(State(broker.clone()), Path(NS.into()), axum::Json(control))
+                .await
+                .into_response();
+        assert_eq!(up.status(), StatusCode::OK);
+        for (geraet, ziel) in [
+            ("a", "/info/begegnung/2"),
+            ("b", "/info/begegnungen/1,2"),
+            ("c", "/info/spieltag"),
+        ] {
+            let r = monitor_device_state(
+                State(broker.clone()),
+                Path(NS.into()),
+                axum::extract::Query(DeviceQuery {
+                    device: geraet.into(),
+                }),
+                axum::http::HeaderMap::new(),
+            )
+            .await
+            .into_response();
+            let bytes = axum::body::to_bytes(r.into_body(), 8192).await.unwrap();
+            let j: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(j["redirectTo"], serde_json::json!(ziel), "{geraet}");
+        }
     }
 
     #[test]
