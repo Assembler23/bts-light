@@ -96,4 +96,20 @@ pruefe("OpenRouter-Modelle decken sich mit Rust dienst_art", () => {
   assert.deepEqual(js, rust);
 });
 
+pruefe("erste Stimme je OpenRouter-Familie = Rust-Voreinstellung", () => {
+  const tsx = readFileSync(new URL("../src/components/AnnounceSettings.tsx", import.meta.url), "utf8");
+  const rs = readFileSync(new URL("../src-tauri/src/config.rs", import.meta.url), "utf8");
+  const erste = (familie) => {
+    const m = tsx.match(new RegExp(`\\n  ${familie}: \\[\\s*\\["([^"]+)"`));
+    return m?.[1];
+  };
+  const rust = (familie) => rs.match(new RegExp(`"${familie}" => "([^"]+)"`))?.[1];
+  assert.equal(erste("elevenlabs"), rust("elevenlabs"));
+  assert.equal(erste("microsoft"), rust("microsoft"));
+  // Google nutzt die Gemini-Liste, deren erste Stimme „Kore" ist.
+  assert.ok(tsx.includes("google: ANBIETER.gemini.stimmen"));
+  assert.ok(rs.includes('"google" => GEMINI_STANDARD_STIMME'));
+  assert.ok(rs.includes('pub const GEMINI_STANDARD_STIMME: &str = "Kore";'));
+});
+
 console.log(`Alle ${n} grün.`);

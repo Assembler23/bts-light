@@ -2319,12 +2319,17 @@ fn tts_ziel(
         }),
         DienstArt::OpenRouter(modell) => {
             let familie = openrouter_familie(modell);
+            // Eine ungültige Stimme (z. B. aus der Share eines Masters) fällt
+            // auf die Voreinstellung der Familie zurück.
+            let gewaehlt = openrouter
+                .1
+                .get(familie)
+                .map(|v| v.trim())
+                .filter(|v| crate::openrouter_tts::stimme_gueltig(v))
+                .unwrap_or("");
             Some(TtsZiel::OpenRouter {
                 key: da(openrouter.0)?,
-                voice: stimme_oder(
-                    openrouter.1.get(familie).map(String::as_str).unwrap_or(""),
-                    openrouter_standard_stimme(familie),
-                ),
+                voice: stimme_oder(gewaehlt, openrouter_standard_stimme(familie)),
                 modell,
             })
         }
@@ -11348,6 +11353,13 @@ mod tests {
                 modell: "elevenlabs/eleven-v3",
             })
         );
+        // Ungültige Stimme → Voreinstellung der Familie.
+        az.openrouter_voices
+            .insert("elevenlabs".into(), "\"} x".into());
+        assert!(matches!(
+            effective_tts(&az, None),
+            Some(TtsZiel::OpenRouter { voice, .. }) if voice == "sarah"
+        ));
         // Geerbt vom Master.
         let mut s = share("", "");
         s.dienst = "openrouter_mai_voice".into();

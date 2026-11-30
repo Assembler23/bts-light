@@ -72,7 +72,7 @@ fn cache_schluessel(voice: &str, modell: &str, t: &TtsText, format: Format) -> S
 
 /// Stimmen-Namen bei OpenRouter enthalten auch `-`, `:` und `.`
 /// („de-DE-Mia:MAI-Voice-2.1"); sie landen nur im JSON-Körper.
-fn stimme_gueltig(voice: &str) -> bool {
+pub fn stimme_gueltig(voice: &str) -> bool {
     !voice.is_empty()
         && voice.len() <= 64
         && voice
@@ -203,6 +203,68 @@ mod tests {
     fn eleven_v4_bekommt_kein_tempo() {
         let a = anfrage("elevenlabs/eleven-v4", "sarah", &t(0.8), Format::Mp3);
         assert!(a.get("speed").is_none());
+        assert_eq!(mime_fuer("elevenlabs/eleven-v4", Format::Mp3), "audio/mpeg");
+        assert_eq!(
+            mime_fuer("elevenlabs/eleven-v4", Format::Wav24),
+            "audio/wav"
+        );
+    }
+
+    #[test]
+    fn v2_und_flash_bekommen_das_tempo_begrenzt() {
+        for m in [
+            "elevenlabs/eleven-multilingual-v2",
+            "elevenlabs/eleven-flash-v2.5",
+        ] {
+            let a = anfrage(m, "sarah", &t(1.5), Format::Mp3);
+            assert_eq!(a["speed"].as_f64().unwrap() as f32, 1.2, "{m}");
+            assert_eq!(a["response_format"], "mp3");
+        }
+    }
+
+    #[test]
+    fn mai_tempo_wird_auf_seine_spanne_begrenzt() {
+        let m = "microsoft/mai-voice-2.1";
+        let v = "de-DE-Mia:MAI-Voice-2.1";
+        assert_eq!(
+            anfrage(m, v, &t(0.2), Format::Mp3)["speed"]
+                .as_f64()
+                .unwrap() as f32,
+            0.5
+        );
+        assert_eq!(
+            anfrage(m, v, &t(3.0), Format::Mp3)["speed"]
+                .as_f64()
+                .unwrap() as f32,
+            2.0
+        );
+        assert_eq!(
+            anfrage(m, v, &t(0.8), Format::Mp3)["speed"]
+                .as_f64()
+                .unwrap() as f32,
+            0.8
+        );
+    }
+
+    /// `aus_cache` findet, was `vertonen` abgelegt hätte (gleicher Schlüssel).
+    #[test]
+    fn plattencache_findet_den_eintrag_wieder() {
+        let dir = tempfile::tempdir().unwrap();
+        let ssml =
+            r#"<speak version="1.0" xml:lang="de-DE"><voice name="x">Feld 3</voice></speak>"#;
+        let m = "elevenlabs/eleven-v3";
+        let tt = ssml_zu_text(ssml, Pausen::Satzzeichen);
+        netz::cache_ablegen(
+            dir.path(),
+            &cache_schluessel("sarah", m, &tt, Format::Mp3),
+            b"mp3",
+        );
+        assert_eq!(
+            aus_cache("sarah", m, ssml, dir.path(), Format::Mp3).as_deref(),
+            Some(&b"mp3"[..])
+        );
+        assert!(aus_cache("george", m, ssml, dir.path(), Format::Mp3).is_none());
+        assert!(aus_cache("sarah", m, ssml, dir.path(), Format::Wav24).is_none());
     }
 
     #[test]
