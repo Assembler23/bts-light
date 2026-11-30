@@ -66,6 +66,18 @@ export function openrouterFamilie(dienst) {
 }
 
 /**
+ * Ist ein Dienst gerade wählbar? Nur OpenRouter-Dienste können ausfallen:
+ * Fehlt ihr Modell in der Liste `verfuegbar` (IDs von OpenRouter), ist er es
+ * nicht. `verfuegbar` null/undefined (Liste nicht abrufbar) → alles wählbar.
+ */
+export function dienstVerfuegbar(dienst, verfuegbar) {
+  const w = dienstNormalisiert(dienst);
+  const d = DIENSTE.find((x) => x.wert === w);
+  if (!d || d.art !== "openrouter" || !Array.isArray(verfuegbar)) return true;
+  return verfuegbar.includes(d.modell);
+}
+
+/**
  * Ist der GEWÄHLTE Dienst vollständig eingerichtet? Spiegel von Rust
  * `AzureTtsConfig::vollstaendig`; `enabled` gilt für alle Dienste.
  */

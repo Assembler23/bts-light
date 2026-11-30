@@ -36,9 +36,11 @@ direkter Schlüssel macht keinen OpenRouter-Dienst vollständig.
 | O4 | Parameter je Familie | ElevenLabs: `speed` auf 0,7–1,2 begrenzt, bei v4 gar nicht gesendet (OpenRouter führt ihn dort nicht). MAI-Voice: `speed` auf 0,5–2,0 begrenzt. Gemini: immer `wav` (kein MP3 bei OpenRouter), Ton und Tempo als `instructions` mit demselben Text wie beim direkten Gemini-Zugang. Pausen werden bei allen Modellen als Satzpunkt gesetzt. |
 | O5 | Frist | Die harte Frist ist bei OpenRouter für **alle** Modelle die lange Gemini-Frist (10 s statt 4 s, Frontend 10,5 s). Durch den Umweg soll ein Hörtest nicht zu früh auf die Ersatzstimme springen. Wenn die Messung zeigt, dass ElevenLabs über OpenRouter unter 4 s bleibt, kann die Frist wieder kürzer werden. |
 | O6 | Kosten auswerten | Der vorhandene Zeichenzähler zählt je Dienst-Wert, OpenRouter erscheint also getrennt. Die tatsächlichen Kosten stehen im OpenRouter-Konto (Activity, je Schlüssel). Laut OpenRouter gibt es keinen Aufschlag auf den Anbieterpreis. Bewusst nicht gebaut: das Abfragen der Kosten je Anfrage über die Generations-API. |
-| O7 | Datenschutz | Spielernamen gehen an OpenRouter (USA) und von dort an den Anbieter des Modells, wie bei den direkten Diensten erst nach aktiver Auswahl. Im Hinweis steht, dass man im OpenRouter-Konto Anbieter ausschließen kann, die Eingaben speichern. Die App setzt kein `provider.data_collection: "deny"`, weil ungeprüft ist, ob die Modelle dann noch erreichbar sind (siehe Offen). |
+| O7 | Datenschutz | Spielernamen gehen an OpenRouter (USA) und von dort an den Anbieter des Modells, wie bei den direkten Diensten erst nach aktiver Auswahl. Im Hinweis steht, dass man im OpenRouter-Konto Anbieter ausschließen kann, die Eingaben speichern. Jede Anfrage trägt fest `provider.data_collection: "deny"`. OpenRouter leitet dann nur an Anbieter weiter, die Eingaben weder speichern noch auswerten. Gemessen am 30.11.2026: Alle Modelle der Auswahl bleiben damit erreichbar. |
 | O8 | Vererbung an ferne Hallen | `AzureTtsShare` bekommt `openrouter_key` und `openrouter_voices` (beide `serde(default)`). Gesendet werden sie nur, wenn ein OpenRouter-Dienst gewählt ist (`azure_share_aus`). Ein alter Slave oder ein alter Relay kennt die Felder nicht, dann spricht der Slave mit seiner Ersatzstimme. |
 | O9 | Export | `identity_bundle` leert `openrouter_key` wie die übrigen Schlüssel, und `apply_imported_identity` behält den Schlüssel des PCs. |
+| O10 | Nur verfügbare Modelle wählbar (Nutzer, 30.11.2026) | Beim Öffnen der Seite Ansagen holt die App die öffentliche Modell-Liste von OpenRouter (`GET /api/v1/models?output_modalities=speech`, ohne Schlüssel, Frist 5 s; Command `openrouter_modelle`). OpenRouter-Einträge, deren Modell dort fehlt, sind ausgegraut und tragen den Zusatz „(derzeit nicht verfügbar)". Ist der gewählte Dienst betroffen, bleibt er sichtbar, und ein Hinweis bittet um einen Wechsel. Ist die Liste nicht abrufbar (offline) oder leer, wird nichts ausgegraut. Direkte Dienste hängen nie an dieser Liste. |
+| O11 | PCM-Abtastrate | Gemessen: OpenRouter liefert PCM mit 24 kHz und nennt die Rate im Header (`audio/pcm;rate=24000`). Die App liest den Header. Steht dort eine andere Rate, gilt das als Fehler, und es spricht die Ersatzstimme statt eines zu hohen oder zu tiefen Teils. |
 
 ## Umsetzung
 
@@ -78,22 +80,35 @@ direkter Schlüssel macht keinen OpenRouter-Dienst vollständig.
 7. „Dienste prüfen" zeigt je OpenRouter-Modell Erfolg und Antwortzeit. Das ist
    der Latenzvergleich zum direkten Zugang.
 
-## Offen (mit echtem Schlüssel prüfen)
+## Messung mit echtem Schlüssel (30.11.2026)
 
-Messwerkzeug: `OPENROUTER_TEST_KEY=… cargo test --lib openrouter_echt -- --ignored --nocapture`
-vertont eine Probe mit jedem Modell in MP3 und WAV und druckt die Dauer.
+Messwerkzeug: `OPENROUTER_TEST_KEY=… cargo test --lib openrouter_echt -- --ignored --nocapture`.
+Es prüft, ob jedes Modell in der Modell-Liste steht, vertont eine kurze
+Probe-Ansage in MP3 und WAV und druckt die Dauer. Alle sieben Modelle
+funktionieren mit den voreingestellten Stimmen. Antwortzeiten aus drei
+Läufen, gemessen vom Entwickler-Mac:
 
-- **Nie gegen den echten Dienst gelaufen.** Modell-IDs, Stimmennamen und
-  Parameter stammen von den OpenRouter-Modellseiten (30.11.2026).
-- **PCM-Abtastrate** für „Ansage in Teilen" (ElevenLabs, MAI). Angenommen sind
-  24 kHz wie bei OpenAI. Stimmt das nicht, klingen die Teile zu hoch oder zu
-  tief.
+| Modell | Antwortzeit |
+|---|---|
+| ElevenLabs Flash v2.5 | 0,2–0,3 s |
+| ElevenLabs v2 (multilingual) | 0,3–0,9 s |
+| ElevenLabs v4 | 1,1–1,4 s |
+| ElevenLabs v3 | 1,4–1,6 s |
+| Gemini 3.8 Flash-Lite | 1,5–2,8 s |
+| MAI-Voice 2.1 | 1,6–2,1 s |
+| Gemini 3.8 Flash | 2,5–3,2 s |
+
+Alle liegen unter der kurzen Frist von 4 s. Die lange Frist (O5) ließe sich
+für ElevenLabs über OpenRouter also wieder auf 4 s setzen. Das entscheidet das
+Review. Die Hallenmessung über LTE steht noch aus.
+
+## Offen
+
+- Antwortzeit und Kosten in der Halle, verglichen mit dem direkten Zugang,
+  und die Kosten je Turniertag.
 - Ob die **eigenen ElevenLabs-Stimmen-IDs** über OpenRouter gehen. Die Auswahl
   bietet nur die Namen der OpenRouter-Liste an, eine ID lässt sich über
   „Andere Stimme …" ausprobieren.
-- Ob `provider.data_collection: "deny"` die Modelle erreichbar lässt. Falls ja,
-  könnte die App es fest mitsenden.
-- Latenz und Kosten je Turniertag im Vergleich zum direkten Zugang.
 
 ## Nicht im Umfang
 

@@ -466,11 +466,10 @@ gilt nur für Installationen, die schon vor v0.9.6 im Einsatz waren.
 - **Sprachdienste über OpenRouter** — Spec:
   [features/ansage-openrouter.md](features/ansage-openrouter.md) (30.11.2026) —
   **umgesetzt v0.9.477, Review und Freigabe durch Tilo offen**. Ein Schlüssel für
-  ElevenLabs, Gemini und MAI-Voice. Offen: Messung mit echtem Schlüssel
-  (Latenz gegen den direkten Zugang, Kosten je Turniertag, PCM-Abtastrate bei
-  „Ansage in Teilen", eigene ElevenLabs-Stimmen-IDs, `data_collection: deny`).
-  **Trigger:** Nutzer hat einen OpenRouter-Schlüssel angelegt → Messwerkzeug
-  `openrouter_echt` laufen lassen.
+  ElevenLabs, Gemini und MAI-Voice. Nur verfügbare Modelle sind wählbar.
+  Gemessen am 30.11.2026: Alle sieben funktionieren, Antwortzeit 0,2–3,2 s,
+  PCM mit 24 kHz bestätigt. Offen: Messung in der Halle (Latenz gegen den
+  direkten Zugang, Kosten je Turniertag), eigene ElevenLabs-Stimmen-IDs. **Trigger:** nächstes Turnier mit OpenRouter-Dienst.
 
 - **Weitere Sprachdienste der Ansage (ElevenLabs, OpenAI, Gemini)** — Spec:
   [features/ansage-elevenlabs.md](features/ansage-elevenlabs.md) (freigegeben

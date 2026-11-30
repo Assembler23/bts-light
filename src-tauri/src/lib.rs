@@ -146,6 +146,7 @@ pub fn run() {
             commands::punktspiel_begegnungen,
             commands::azure_tts_speak,
             commands::tts_dienste_pruefen,
+            commands::openrouter_modelle,
             commands::tts_verbrauch,
             commands::ansage_offene_quellen,
             commands::ansage_vertonen,

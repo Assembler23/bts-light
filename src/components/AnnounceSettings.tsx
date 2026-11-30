@@ -9,10 +9,17 @@ import {
   tabletOverview,
   ttsDienstePruefen,
   ttsVerbrauch,
+  openrouterModelle,
 } from "../api";
 import { playNameTest, playTestAnnouncement } from "../io/announcer";
 import { azureOption, cloudStimmeVollstaendig } from "../io/azureAnnounce";
-import { DIENSTE, dienstArt, dienstName, openrouterFamilie } from "../io/sprachdienst.mjs";
+import {
+  DIENSTE,
+  dienstArt,
+  dienstName,
+  dienstVerfuegbar,
+  openrouterFamilie,
+} from "../io/sprachdienst.mjs";
 import { useInheritedAzureVoice } from "../state/azureStatus";
 import { BASE_NAME_OVERRIDES } from "../io/nameOverrideBase";
 import {
@@ -201,6 +208,19 @@ export function AnnounceSettings({
   const [orStimmen, setOrStimmen] = useState<Record<string, string>>(
     az?.openrouter_voices ?? {},
   );
+  // Welche Modelle OpenRouter gerade anbietet (öffentliche Liste); null =
+  // unbekannt (offline) → nichts ausgrauen. Nur nicht verfügbare
+  // OpenRouter-Einträge werden gesperrt (Spec `ansage-openrouter`, O10).
+  const [orVerfuegbar, setOrVerfuegbar] = useState<string[] | null>(null);
+  useEffect(() => {
+    let aktiv = true;
+    openrouterModelle()
+      .then((liste) => aktiv && setOrVerfuegbar(liste))
+      .catch(() => {});
+    return () => {
+      aktiv = false;
+    };
+  }, []);
   const art = dienstArt(azDienst);
   const fremd: FremdArt | null = art === "azure" ? null : art;
   const setzeZugang = (a: FremdArt, feld: "key" | "voice", wert: string) =>
@@ -825,17 +845,30 @@ export function AnnounceSettings({
               onChange={(e) => void dienstWechseln(e.currentTarget.value)}
               className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
             >
-              {DIENSTE.map((d) => (
-                <option key={d.wert} value={d.wert}>
-                  {d.name}
-                </option>
-              ))}
+              {DIENSTE.map((d) => {
+                const frei = dienstVerfuegbar(d.wert, orVerfuegbar);
+                return (
+                  // Der gewählte Eintrag bleibt sichtbar wählbar, auch wenn
+                  // er gerade fehlt — sonst zeigte die Auswahl etwas anderes
+                  // an, als gespeichert ist.
+                  <option key={d.wert} value={d.wert} disabled={!frei && d.wert !== azDienst}>
+                    {frei ? d.name : `${d.name} (derzeit nicht verfügbar)`}
+                  </option>
+                );
+              })}
             </select>
             <span className="mt-1 block text-xs font-normal text-slate-500">
               Wechsel gilt sofort ab der nächsten Ansage – gedacht zum
               Vergleichen in der Halle.{" "}
               {dienstMeldung && <strong>{dienstMeldung}</strong>}
             </span>
+            {!dienstVerfuegbar(azDienst, orVerfuegbar) && (
+              <span className="mt-1 block rounded-lg bg-amber-50 px-3 py-2 text-xs font-normal text-amber-800">
+                <strong>Derzeit nicht verfügbar:</strong> OpenRouter bietet dieses
+                Modell gerade nicht an. Bitte einen anderen Sprachdienst wählen,
+                sonst spricht die Ersatzstimme.
+              </span>
+            )}
           </label>
         )}
         {azEnabled && (
@@ -1016,7 +1049,7 @@ export function AnnounceSettings({
               {fremd === "gemini" &&
                 " Mit einem kostenlosen AI-Studio-Schlüssel darf Google die Namen zur Produktverbesserung nutzen, und es gibt nur wenige Anfragen pro Minute – für das Turnier die Abrechnung aktivieren."}
               {fremd === "openrouter" &&
-                " Ein OpenRouter-Schlüssel gilt für alle Modelle mit „OpenRouter:“ in der Auswahl; die Kosten stehen gesammelt im OpenRouter-Konto. Dort in den Datenschutz-Einstellungen Anbieter ausschließen, die Eingaben speichern oder auswerten."}
+                " Ein OpenRouter-Schlüssel gilt für alle Modelle mit „OpenRouter:“ in der Auswahl; die Kosten stehen gesammelt im OpenRouter-Konto. bts-light verlangt dabei, dass nur Anbieter zum Zug kommen, die die Namen weder speichern noch auswerten."}
             </p>
           </div>
         )}

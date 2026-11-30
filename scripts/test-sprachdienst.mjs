@@ -8,6 +8,7 @@ import {
   dienstArt,
   dienstName,
   dienstNormalisiert,
+  dienstVerfuegbar,
   openrouterFamilie,
 } from "../src/io/sprachdienst.mjs";
 
@@ -110,6 +111,17 @@ pruefe("erste Stimme je OpenRouter-Familie = Rust-Voreinstellung", () => {
   assert.ok(tsx.includes("google: ANBIETER.gemini.stimmen"));
   assert.ok(rs.includes('"google" => GEMINI_STANDARD_STIMME'));
   assert.ok(rs.includes('pub const GEMINI_STANDARD_STIMME: &str = "Kore";'));
+});
+
+pruefe("nur verfügbare OpenRouter-Modelle sind wählbar", () => {
+  const liste = ["elevenlabs/eleven-v3", "google/gemini-3.8-flash-tts"];
+  assert.equal(dienstVerfuegbar("openrouter_eleven_v3", liste), true);
+  assert.equal(dienstVerfuegbar("openrouter_eleven_v4", liste), false);
+  // Liste unbekannt (offline) → nichts sperren.
+  assert.equal(dienstVerfuegbar("openrouter_eleven_v4", null), true);
+  // Direkte Dienste hängen nie an der OpenRouter-Liste.
+  assert.equal(dienstVerfuegbar("elevenlabs_v4", liste), true);
+  assert.equal(dienstVerfuegbar("azure", []), true);
 });
 
 console.log(`Alle ${n} grün.`);

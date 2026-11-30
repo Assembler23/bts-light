@@ -1177,15 +1177,21 @@ mit deutschen Stimmen.
   unter Activity. Laut OpenRouter kommt kein Aufschlag auf den Anbieterpreis
   dazu. Für den Schlüssel ein **Ausgabenlimit** setzen.
 - **Datenschutz:** Die Spielernamen gehen an OpenRouter (USA) und von dort an
-  den Anbieter des Modells. Im OpenRouter-Konto unter den
-  Datenschutz-Einstellungen lassen sich Anbieter ausschließen, die Eingaben
-  speichern oder auswerten.
+  den Anbieter des Modells. Die App verlangt bei jeder Anfrage, dass nur
+  Anbieter zum Zug kommen, die Eingaben weder speichern noch auswerten
+  (`data_collection: deny`).
 - **Ferne Hallen** erben den OpenRouter-Zugang wie die übrigen Dienste, aber
   nur, wenn ein OpenRouter-Dienst gewählt ist. Slave und Relay müssen dafür
   mindestens v0.9.477 haben, sonst spricht der Slave mit seiner Ersatzstimme.
-- **Noch ungeprüft** gegen den echten Dienst: Modell-IDs, Stimmen und die
-  Abtastrate bei „Ansage in Teilen". Vor dem Turnier einmal **Dienste prüfen**
-  und eine Test-Ansage abspielen.
+- **Nur verfügbare Modelle:** Beim Öffnen der Seite fragt die App bei
+  OpenRouter nach, welche Sprachmodelle es gerade gibt. Ein Eintrag, den
+  OpenRouter nicht mehr anbietet, ist ausgegraut und trägt den Zusatz
+  „(derzeit nicht verfügbar)". Ohne Internet bleibt alles wählbar.
+  <!-- pruef: "derzeit nicht verfügbar" in src/components/AnnounceSettings.tsx -->
+- **Gemessen am 30.11.2026:** Alle sieben Modelle funktionieren. Die
+  Antwortzeit je Ansage liegt zwischen 0,2 s (ElevenLabs Flash) und etwa 3 s
+  (Gemini 3.8 Flash). Vor dem Turnier trotzdem einmal **Dienste prüfen** und
+  eine Test-Ansage abspielen.
 
 ## Schiedsrichter und Aufschlagrichter
 

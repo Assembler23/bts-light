@@ -2464,6 +2464,20 @@ pub async fn tts_dienste_pruefen(app: AppHandle) -> Result<Vec<DienstPruefung>, 
     Ok(out)
 }
 
+/// Sprachmodelle, die OpenRouter gerade anbietet (Spec `ansage-openrouter`,
+/// O10). `None`, wenn die Liste nicht abrufbar ist — dann graut die Auswahl
+/// nichts aus, statt im Offline-Fall alles zu sperren.
+#[tauri::command]
+pub async fn openrouter_modelle() -> Option<Vec<String>> {
+    match crate::openrouter_tts::verfuegbare_modelle().await {
+        Ok(liste) => Some(liste),
+        Err(e) => {
+            tracing::info!("OpenRouter-Modellliste nicht abrufbar: {e}");
+            None
+        }
+    }
+}
+
 /// Attributwert für XML escapen (Stimmenname in der Probe).
 fn xml_attr(s: &str) -> String {
     s.replace('&', "&amp;")

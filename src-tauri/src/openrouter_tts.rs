@@ -51,6 +51,10 @@ fn anfrage(modell: &str, voice: &str, t: &TtsText, format: Format) -> serde_json
                 Format::Wav24 => "pcm",
             }
         },
+        // Datenschutz: nur Anbieter, die Eingaben (die Spielernamen) weder
+        // speichern noch auswerten. Gemessen 30.11.2026: alle Modelle der
+        // Auswahl bleiben damit erreichbar.
+        "provider": { "data_collection": "deny" },
     });
     if let Some((min, max)) = tempo_spanne(modell) {
         body["speed"] = serde_json::json!(t.speed.clamp(min, max));
@@ -104,8 +108,14 @@ pub fn aus_cache(
     netz::cache_holen(cache_dir, &cache_schluessel(voice, modell, &t, format))
 }
 
-/// Antwort-Bytes → Audio im erwarteten Format. Rein & testbar.
-fn audio_aus_antwort(modell: &str, format: Format, bytes: Vec<u8>) -> Result<Vec<u8>, TtsFehler> {
+/// Antwort-Bytes → Audio im erwarteten Format. `content_type` ist der
+/// Header der Antwort (bei PCM z. B. `audio/pcm;rate=24000`). Rein & testbar.
+fn audio_aus_antwort(
+    modell: &str,
+    format: Format,
+    content_type: &str,
+    bytes: Vec<u8>,
+) -> Result<Vec<u8>, TtsFehler> {
     if bytes.is_empty() {
         return Err(TtsFehler::inhalt("OpenRouter lieferte leeres Audio"));
     }
@@ -122,12 +132,22 @@ fn audio_aus_antwort(modell: &str, format: Format, bytes: Vec<u8>) -> Result<Vec
             crate::tts_teile::RATE,
         ));
     }
-    Ok(match format {
-        Format::Mp3 => bytes,
-        // Annahme: 24 kHz wie bei OpenAI — OpenRouter nennt für `pcm` nur
-        // „16-bit little-endian". Ungeprüft, siehe Spec (Teile-Modus).
-        Format::Wav24 => crate::tts_teile::wav_aus_pcm16(&bytes, crate::tts_teile::RATE),
-    })
+    match format {
+        Format::Mp3 => Ok(bytes),
+        // Gemessen 30.11.2026: OpenRouter liefert PCM mit 24 kHz und sagt das
+        // im Header. Die Teile einer Ansage müssen dieselbe Rate haben; eine
+        // andere klänge zu hoch oder zu tief — dann lieber die Ersatzstimme.
+        Format::Wav24 => {
+            let rate = crate::gemini_tts::rate_aus_mime(content_type);
+            if rate != crate::tts_teile::RATE {
+                return Err(TtsFehler::inhalt(format!(
+                    "OpenRouter lieferte PCM mit {rate} Hz statt {} Hz",
+                    crate::tts_teile::RATE
+                )));
+            }
+            Ok(crate::tts_teile::wav_aus_pcm16(&bytes, rate))
+        }
+    }
 }
 
 /// Vertont; mit `cache_dir` über den Plattencache, ohne nur im Speicher.
@@ -164,21 +184,83 @@ pub async fn vertonen(
     if !resp.status().is_success() {
         return Err(netz::status_fehler("OpenRouter", resp).await);
     }
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
     let bytes = resp
         .bytes()
         .await
         .map_err(|e| TtsFehler::antwort("OpenRouter", "OpenRouter-Antwort", &e))?
         .to_vec();
-    let bytes = audio_aus_antwort(modell, format, bytes)?;
+    let bytes = audio_aus_antwort(modell, format, &content_type, bytes)?;
     if let Some(d) = cache_dir {
         netz::cache_ablegen(d, &schluessel, &bytes);
     }
     Ok((bytes, false))
 }
 
+/// Öffentliche Liste der Sprachmodelle bei OpenRouter (ohne Schlüssel).
+const MODELLE_URL: &str = "https://openrouter.ai/api/v1/models?output_modalities=speech";
+
+/// Modell-IDs aus der Antwort der Modell-Liste (`data[].id`). Rein & testbar.
+fn modelle_aus_liste(json: &serde_json::Value) -> Vec<String> {
+    json["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Welche Sprachmodelle bietet OpenRouter gerade an? Kostenlos und ohne
+/// Schlüssel; die Auswahl graut damit Modelle aus, die es nicht mehr gibt.
+/// Fehler (offline) → `Err`; dann bleibt die Auswahl unverändert.
+pub async fn verfuegbare_modelle() -> Result<Vec<String>, TtsFehler> {
+    let resp = netz::client()?
+        .get(MODELLE_URL)
+        .timeout(std::time::Duration::from_secs(5))
+        .header("User-Agent", "bts-light")
+        .send()
+        .await
+        .map_err(|e| TtsFehler::anfrage("OpenRouter", "OpenRouter-Modellliste", &e))?;
+    if !resp.status().is_success() {
+        return Err(netz::status_fehler("OpenRouter", resp).await);
+    }
+    let roh = resp
+        .bytes()
+        .await
+        .map_err(|e| TtsFehler::antwort("OpenRouter", "OpenRouter-Modellliste", &e))?;
+    let json: serde_json::Value = serde_json::from_slice(&roh)
+        .map_err(|_| TtsFehler::inhalt("OpenRouter: Modellliste nicht lesbar"))?;
+    let liste = modelle_aus_liste(&json);
+    if liste.is_empty() {
+        // Eine leere Liste ist eher ein Fehler der Schnittstelle als „alles
+        // weg" — dann lieber nichts ausgrauen.
+        return Err(TtsFehler::inhalt("OpenRouter: leere Modellliste"));
+    }
+    Ok(liste)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modellliste_liest_die_ids() {
+        let j = serde_json::json!({ "data": [
+            { "id": "elevenlabs/eleven-v3", "name": "x" },
+            { "name": "ohne id" },
+            { "id": "google/gemini-3.8-flash-tts" }
+        ]});
+        assert_eq!(
+            modelle_aus_liste(&j),
+            ["elevenlabs/eleven-v3", "google/gemini-3.8-flash-tts"]
+        );
+        assert!(modelle_aus_liste(&serde_json::json!({})).is_empty());
+    }
 
     fn t(speed: f32) -> TtsText {
         TtsText {
@@ -197,6 +279,18 @@ mod tests {
         assert_eq!(a["response_format"], "mp3");
         assert_eq!(a["speed"].as_f64().unwrap() as f32, 0.7);
         assert!(a.get("instructions").is_none());
+    }
+
+    #[test]
+    fn jede_anfrage_verbietet_datensammlung() {
+        for m in [
+            "elevenlabs/eleven-v3",
+            "google/gemini-3.8-flash-tts",
+            "microsoft/mai-voice-2.1",
+        ] {
+            let a = anfrage(m, "x", &t(1.0), Format::Mp3);
+            assert_eq!(a["provider"]["data_collection"], "deny", "{m}");
+        }
     }
 
     #[test]
@@ -336,27 +430,48 @@ mod tests {
 
     #[test]
     fn antwort_wird_ins_erwartete_format_gebracht() {
-        assert!(audio_aus_antwort("elevenlabs/eleven-v3", Format::Mp3, vec![]).is_err());
+        assert!(
+            audio_aus_antwort("elevenlabs/eleven-v3", Format::Mp3, "audio/mpeg", vec![]).is_err()
+        );
         let mp3 = vec![0xFF, 0xFB, 1, 2];
         assert_eq!(
-            audio_aus_antwort("elevenlabs/eleven-v3", Format::Mp3, mp3.clone()).unwrap(),
+            audio_aus_antwort(
+                "elevenlabs/eleven-v3",
+                Format::Mp3,
+                "audio/mpeg",
+                mp3.clone()
+            )
+            .unwrap(),
             mp3
         );
         let pcm: Vec<u8> = [0i16, 1000, -1000, 0]
             .iter()
             .flat_map(|s| s.to_le_bytes())
             .collect();
-        let wav = audio_aus_antwort("elevenlabs/eleven-v3", Format::Wav24, pcm.clone()).unwrap();
+        let wav = audio_aus_antwort(
+            "elevenlabs/eleven-v3",
+            Format::Wav24,
+            "audio/pcm;rate=24000;channels=1",
+            pcm.clone(),
+        )
+        .unwrap();
         assert_eq!(&wav[..4], b"RIFF");
         assert_eq!(wav.len(), 44 + pcm.len());
+        // Ohne Rate im Header gilt 24 kHz; eine andere Rate ist ein Fehler.
+        let e = "elevenlabs/eleven-v3";
+        assert!(audio_aus_antwort(e, Format::Wav24, "audio/pcm", pcm.clone()).is_ok());
+        assert!(audio_aus_antwort(e, Format::Wav24, "audio/pcm;rate=16000", pcm.clone()).is_err());
         // Gemini: WAV unverändert, PCM wird WAV, leeres WAV ist ein Fehler.
         let g = "google/gemini-3.8-flash-tts";
-        assert_eq!(audio_aus_antwort(g, Format::Mp3, wav.clone()).unwrap(), wav);
         assert_eq!(
-            &audio_aus_antwort(g, Format::Mp3, pcm).unwrap()[..4],
+            audio_aus_antwort(g, Format::Mp3, "audio/wav", wav.clone()).unwrap(),
+            wav
+        );
+        assert_eq!(
+            &audio_aus_antwort(g, Format::Mp3, "", pcm).unwrap()[..4],
             b"RIFF"
         );
-        assert!(audio_aus_antwort(g, Format::Mp3, b"RIFF".to_vec()).is_err());
+        assert!(audio_aus_antwort(g, Format::Mp3, "audio/wav", b"RIFF".to_vec()).is_err());
     }
 }
 
@@ -377,6 +492,11 @@ mod echt {
                 continue;
             };
             let stimme = openrouter_standard_stimme(openrouter_familie(modell));
+            let liste = super::verfuegbare_modelle().await.unwrap();
+            assert!(
+                liste.iter().any(|m| m == modell),
+                "{modell} nicht in der Liste"
+            );
             for format in [crate::tts_text::Format::Mp3, crate::tts_text::Format::Wav24] {
                 let start = std::time::Instant::now();
                 let erg = super::vertonen(&key, stimme, modell, ssml, None, format).await;

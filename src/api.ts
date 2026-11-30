@@ -144,6 +144,10 @@ export const ttsDienstePruefen = (): Promise<DienstPruefung[]> =>
  *  Nur Zahlen je Tag und Dienst (dieser PC). */
 export const ttsVerbrauch = (): Promise<VerbrauchZeile[]> => invoke("tts_verbrauch");
 
+/** Sprachmodelle, die OpenRouter gerade anbietet (öffentliche Liste, ohne
+ *  Schlüssel). `null`, wenn nicht abrufbar (offline) — dann nichts ausgrauen. */
+export const openrouterModelle = (): Promise<string[] | null> => invoke("openrouter_modelle");
+
 // ─── Ansage-Ton aus dem Kern (Spec ansage-ausgabegeraet, ADR 0065) ───────
 // Fehler kommen als "<code>: <Text>" (Codes in io/tonWeg.mjs).
 

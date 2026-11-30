@@ -9,6 +9,8 @@ export function dienstNormalisiert(dienst: string | undefined | null): string | 
 export function dienstArt(dienst: string | undefined | null): DienstArt;
 /** Anzeigename; unbekannt → "Azure". */
 export function dienstName(dienst: string | undefined | null): string;
+/** Ist ein Dienst gerade wählbar? (OpenRouter-Modell in der Liste; null → ja) */
+export function dienstVerfuegbar(dienst: string | undefined | null, verfuegbar: string[] | null | undefined): boolean;
 /** Ist der gewählte Dienst vollständig eingerichtet? */
 export function cloudStimmeVollstaendig(az: {
   enabled: boolean;
