@@ -9711,6 +9711,7 @@ mod tests {
         config.azure_tts.elevenlabs_key = "el-geheim".into();
         config.azure_tts.openai_key = "oa-geheim".into();
         config.azure_tts.gemini_key = "gm-geheim".into();
+        config.azure_tts.openrouter_key = "or-geheim".into();
         config.save_to(&config_path).unwrap();
         let tmp = std::env::temp_dir();
         let shared = Arc::new(std::sync::Mutex::new(config.clone()));
@@ -9799,6 +9800,7 @@ mod tests {
             "elevenlabs",
             "openai",
             "gemini",
+            "openrouter",
         ] {
             assert!(!klein.contains(verboten), "{verboten} in {text}");
         }

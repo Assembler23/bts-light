@@ -8,6 +8,7 @@ import {
   dienstArt,
   dienstName,
   dienstNormalisiert,
+  openrouterFamilie,
 } from "../src/io/sprachdienst.mjs";
 
 let n = 0;
@@ -61,6 +62,37 @@ pruefe("Liste deckt sich mit Rust dienst_art", () => {
   );
   assert.ok(rust.length >= 7, "Rust-Liste nicht gefunden");
   const js = DIENSTE.filter((d) => d.wert !== "azure").map((d) => [d.wert, d.art]);
+  assert.deepEqual(js, rust);
+});
+
+pruefe("OpenRouter braucht nur den OpenRouter-Schlüssel", () => {
+  const az = { enabled: true, dienst: "openrouter_eleven_v3", elevenlabs_key: "el" };
+  assert.equal(dienstArt(az.dienst), "openrouter");
+  assert.equal(cloudStimmeVollstaendig(az), false);
+  assert.equal(cloudStimmeVollstaendig({ ...az, openrouter_key: "or" }), true);
+  // Umgekehrt macht der OpenRouter-Schlüssel ElevenLabs direkt nicht vollständig.
+  assert.equal(cloudStimmeVollstaendig({ enabled: true, dienst: "elevenlabs_v3", openrouter_key: "or" }), false);
+});
+
+pruefe("OpenRouter-Familie je Dienst", () => {
+  assert.equal(openrouterFamilie("openrouter_eleven_flash"), "elevenlabs");
+  assert.equal(openrouterFamilie("openrouter_gemini_38_lite"), "google");
+  assert.equal(openrouterFamilie("openrouter_mai_voice"), "microsoft");
+  assert.equal(openrouterFamilie("elevenlabs_v3"), "");
+  assert.equal(openrouterFamilie(undefined), "");
+});
+
+pruefe("OpenRouter-Modelle decken sich mit Rust dienst_art", () => {
+  const rs = readFileSync(new URL("../src-tauri/src/config.rs", import.meta.url), "utf8");
+  const rust = Object.fromEntries(
+    [...rs.matchAll(/"(openrouter_[a-z0-9_]+)" => DienstArt::OpenRouter\("([^"]+)"\)/g)].map(
+      ([, wert, modell]) => [wert, modell],
+    ),
+  );
+  const js = Object.fromEntries(
+    DIENSTE.filter((d) => d.art === "openrouter").map((d) => [d.wert, d.modell]),
+  );
+  assert.ok(Object.keys(rust).length >= 7, "Rust-Liste nicht gefunden");
   assert.deepEqual(js, rust);
 });
 

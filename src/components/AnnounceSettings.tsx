@@ -12,7 +12,7 @@ import {
 } from "../api";
 import { playNameTest, playTestAnnouncement } from "../io/announcer";
 import { azureOption, cloudStimmeVollstaendig } from "../io/azureAnnounce";
-import { DIENSTE, dienstArt, dienstName } from "../io/sprachdienst.mjs";
+import { DIENSTE, dienstArt, dienstName, openrouterFamilie } from "../io/sprachdienst.mjs";
 import { useInheritedAzureVoice } from "../state/azureStatus";
 import { BASE_NAME_OVERRIDES } from "../io/nameOverrideBase";
 import {
@@ -29,7 +29,7 @@ import type {
 
 // Zugangsdaten der Dienste außer Azure (Spec `ansage-elevenlabs`). Die
 // Dienstliste selbst steht in `io/sprachdienst.mjs` (Drift-Test gegen Rust).
-type FremdArt = "elevenlabs" | "openai" | "gemini";
+type FremdArt = "elevenlabs" | "openai" | "gemini" | "openrouter";
 
 const ANBIETER: Record<
   FremdArt,
@@ -91,6 +91,38 @@ const ANBIETER: Record<
       ["Fenrir", "Fenrir (männlich, lebhaft)"],
     ],
   },
+  // Über OpenRouter (Spec `ansage-openrouter`): Die Stimmen hängen an der
+  // Modell-Familie, siehe `OPENROUTER_STIMMEN`.
+  openrouter: {
+    name: "OpenRouter",
+    schluessel: "OpenRouter-Schlüssel",
+    platzhalter: "sk-or-…",
+    land: "OpenRouter (USA) und von dort an den Anbieter des Modells",
+    stimmen: [],
+  },
+};
+
+/** Stimmen je OpenRouter-Modell-Familie (Namen laut OpenRouter-Modellseiten,
+ *  Stand 30.11.2026); die erste ist die Voreinstellung (Rust
+ *  `config::openrouter_standard_stimme`). */
+const OPENROUTER_STIMMEN: Record<string, ReadonlyArray<readonly [string, string]>> = {
+  elevenlabs: [
+    ["sarah", "Sarah (weiblich, ruhig)"],
+    ["alice", "Alice (weiblich, klar)"],
+    ["matilda", "Matilda (weiblich, sachlich)"],
+    ["lily", "Lily (weiblich, warm)"],
+    ["george", "George (männlich, warm)"],
+    ["daniel", "Daniel (männlich, Sprecher)"],
+    ["brian", "Brian (männlich, tief)"],
+    ["bill", "Bill (männlich, ruhig)"],
+  ],
+  google: ANBIETER.gemini.stimmen,
+  microsoft: [
+    ["de-DE-Mia:MAI-Voice-2.1", "Mia (deutsch)"],
+    ["de-DE-Harper:MAI-Voice-2.1", "Harper (deutsch)"],
+    ["de-DE-Klaus:MAI-Voice-2.1", "Klaus (deutsch)"],
+    ["de-DE-Grant:MAI-Voice-2.1", "Grant (deutsch)"],
+  ],
 };
 
 export function AnnounceSettings({
@@ -163,11 +195,29 @@ export function AnnounceSettings({
       key: az?.gemini_key ?? "",
       voice: az?.gemini_voice || ANBIETER.gemini.stimmen[0][0],
     },
+    // Die Stimme steht bei OpenRouter je Familie in `orStimmen`.
+    openrouter: { key: az?.openrouter_key ?? "", voice: "" },
   });
+  const [orStimmen, setOrStimmen] = useState<Record<string, string>>(
+    az?.openrouter_voices ?? {},
+  );
   const art = dienstArt(azDienst);
   const fremd: FremdArt | null = art === "azure" ? null : art;
   const setzeZugang = (a: FremdArt, feld: "key" | "voice", wert: string) =>
     setZugang((z) => ({ ...z, [a]: { ...z[a], [feld]: wert } }));
+  // Stimmenliste und gewählte Stimme des gewählten Dienstes — bei OpenRouter
+  // je Modell-Familie (ElevenLabs-Stimmen passen nicht zu Gemini).
+  const orFamilie = openrouterFamilie(azDienst);
+  const stimmenListe = (a: FremdArt) =>
+    a === "openrouter" ? (OPENROUTER_STIMMEN[orFamilie] ?? []) : ANBIETER[a].stimmen;
+  const stimmeVon = (a: FremdArt) =>
+    a === "openrouter"
+      ? (orStimmen[orFamilie] ?? stimmenListe(a)[0]?.[0] ?? "")
+      : zugang[a].voice;
+  const setzeStimme = (a: FremdArt, wert: string) =>
+    a === "openrouter"
+      ? setOrStimmen((m) => ({ ...m, [orFamilie]: wert }))
+      : setzeZugang(a, "voice", wert);
   const [dienstMeldung, setDienstMeldung] = useState("");
   const [wechselLaeuft, setWechselLaeuft] = useState(false);
   // Ansage in Teilen vertonen (Spec `ansage-in-teilen`, T1): wirkt sofort.
@@ -337,6 +387,13 @@ export function AnnounceSettings({
         openai_voice: zugang.openai.voice.trim(),
         gemini_key: zugang.gemini.key.trim(),
         gemini_voice: zugang.gemini.voice.trim(),
+        openrouter_key: zugang.openrouter.key.trim(),
+        // Leere Einträge weglassen: Dann gilt die Standardstimme der Familie.
+        openrouter_voices: Object.fromEntries(
+          Object.entries(orStimmen)
+            .map(([f, v]) => [f, v.trim()])
+            .filter(([, v]) => v !== ""),
+        ),
         teile: azTeile,
       },
     };
@@ -586,6 +643,7 @@ export function AnnounceSettings({
                 elevenlabs_key: zugang.elevenlabs.key,
                 openai_key: zugang.openai.key,
                 gemini_key: zugang.gemini.key,
+                openrouter_key: zugang.openrouter.key,
               }),
             })
           }
@@ -880,7 +938,8 @@ export function AnnounceSettings({
             <span className="text-xs text-slate-500">
               Nur dieser PC, letzte 14 Tage. Gezählt wird der gesprochene Text;
               ElevenLabs rechnet je Zeichen ab (Flash zur Hälfte), OpenAI und
-              Gemini nach Token bzw. Audiolänge.
+              Gemini nach Token bzw. Audiolänge. Über OpenRouter gelten die
+              Preise des Modells; die Summe zeigt das OpenRouter-Konto.
             </span>
           </div>
         )}
@@ -917,17 +976,17 @@ export function AnnounceSettings({
               Stimme
               <select
                 value={
-                  ANBIETER[fremd].stimmen.some(([id]) => id === zugang[fremd].voice)
-                    ? zugang[fremd].voice
+                  stimmenListe(fremd).some(([id]) => id === stimmeVon(fremd))
+                    ? stimmeVon(fremd)
                     : "eigene"
                 }
                 onChange={(e) => {
                   const v = e.currentTarget.value;
-                  setzeZugang(fremd, "voice", v === "eigene" ? "" : v);
+                  setzeStimme(fremd, v === "eigene" ? "" : v);
                 }}
                 className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
               >
-                {ANBIETER[fremd].stimmen.map(([id, name]) => (
+                {stimmenListe(fremd).map(([id, name]) => (
                   <option key={id} value={id}>
                     {name}
                   </option>
@@ -935,14 +994,14 @@ export function AnnounceSettings({
                 <option value="eigene">Andere Stimme …</option>
               </select>
             </label>
-            {!ANBIETER[fremd].stimmen.some(([id]) => id === zugang[fremd].voice) && (
+            {!stimmenListe(fremd).some(([id]) => id === stimmeVon(fremd)) && (
               <label className="text-sm text-slate-600">
                 Stimmen-Name oder -ID
                 <input
                   type="text"
-                  value={zugang[fremd].voice}
-                  placeholder={ANBIETER[fremd].stimmen[0][0]}
-                  onChange={(e) => setzeZugang(fremd, "voice", e.currentTarget.value)}
+                  value={stimmeVon(fremd)}
+                  placeholder={stimmenListe(fremd)[0]?.[0] ?? ""}
+                  onChange={(e) => setzeStimme(fremd, e.currentTarget.value)}
                   className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 text-sm"
                 />
               </label>
@@ -956,6 +1015,8 @@ export function AnnounceSettings({
               ferne Hallen bekommen ihn über die Cloud mit.
               {fremd === "gemini" &&
                 " Mit einem kostenlosen AI-Studio-Schlüssel darf Google die Namen zur Produktverbesserung nutzen, und es gibt nur wenige Anfragen pro Minute – für das Turnier die Abrechnung aktivieren."}
+              {fremd === "openrouter" &&
+                " Ein OpenRouter-Schlüssel gilt für alle Modelle mit „OpenRouter:“ in der Auswahl; die Kosten stehen gesammelt im OpenRouter-Konto. Dort in den Datenschutz-Einstellungen Anbieter ausschließen, die Eingaben speichern oder auswerten."}
             </p>
           </div>
         )}

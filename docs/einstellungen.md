@@ -377,6 +377,9 @@ Cloud-Stimme dort zwischen **Azure**, **ElevenLabs**, **OpenAI** und
 **Gemini** umschalten (Auswahl **Sprachdienst**, wirkt sofort, sobald der
 Dienst eingerichtet ist); Details:
 [Weitere Sprachdienste](announcements.md#weitere-sprachdienste-elevenlabs-openai-gemini-seit-v09336).
+Seit v0.9.477 stehen dort zusätzlich Modelle mit „OpenRouter:" davor. Sie
+brauchen nur einen **OpenRouter-Schlüssel**; Details:
+[Sprachdienste über OpenRouter](announcements.md#sprachdienste-über-openrouter-seit-v09477).
 Darunter steht seit v0.9.366 das Häkchen **Ansage in Teilen vertonen (spart
 Zeichen)** — **voreingestellt aus**, wirkt sofort. Es vertont Feld,
 Disziplin, Runde und Namen einzeln, sodass Wiederholungen nichts mehr kosten;
@@ -680,7 +683,8 @@ Hallen neu koppeln zu müssen.
 
 - **Identität exportieren** legt eine Datei `bts-light-identitaet.json` an.
   **Passwörter sind darin nicht enthalten** — BTP-Passwort, badhub-Passwort und
-  die Schlüssel aller Sprachdienste (Azure, ElevenLabs, OpenAI, Gemini)
+  die Schlüssel aller Sprachdienste (Azure, ElevenLabs, OpenAI, Gemini,
+  OpenRouter)
   werden entfernt. Trotzdem enthält sie den Kopplungs-Token
   und ist **wie ein Passwort zu behandeln**.
 - **Identität importieren** übernimmt eine solche Datei nach einer

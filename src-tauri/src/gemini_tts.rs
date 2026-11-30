@@ -17,7 +17,7 @@ const URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions
 
 /// Sprechweise für `speech_metadata.style` — englisch, wie in Googles
 /// Beispielen; die Sprache der Ansage erkennt das Modell am Text.
-fn stil(t: &TtsText) -> String {
+pub(crate) fn stil(t: &TtsText) -> String {
     let sprache = if t.sprache == "en" {
         "English"
     } else {

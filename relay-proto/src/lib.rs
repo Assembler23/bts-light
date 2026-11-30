@@ -3541,6 +3541,13 @@ pub struct AzureTtsShare {
     pub gemini_key: String,
     #[serde(default)]
     pub gemini_voice: String,
+    /// OpenRouter-Schlüssel des Masters (Secret, Spec `ansage-openrouter`)
+    /// und Stimme je Modell-Familie. Fehlt bei einem älteren Master/Relay →
+    /// leer; der Slave bleibt dann bei seiner Ersatzstimme.
+    #[serde(default)]
+    pub openrouter_key: String,
+    #[serde(default)]
+    pub openrouter_voices: std::collections::BTreeMap<String, String>,
     /// Ansage in Teilen vertonen (Spec `ansage-in-teilen`); fehlt bei einem
     /// älteren Master → aus.
     #[serde(default)]

@@ -131,6 +131,13 @@ check(
   geminiFrist && Number(geminiFrist[1]) * 1000 + 500 === VERTONUNG_FRIST_GEMINI_MS,
 );
 check("Gemini bekommt die lange Frist", vertonungFristMs("gemini") === VERTONUNG_FRIST_GEMINI_MS);
+check("OpenRouter bekommt die lange Frist", vertonungFristMs("openrouter") === VERTONUNG_FRIST_GEMINI_MS);
+check(
+  "Kern gibt OpenRouter die Gemini-Frist",
+  /Self::Gemini \{ \.\. \} \| Self::OpenRouter \{ \.\. \} => crate::tts_netzlage::GEMINI_FRIST/.test(
+    readFileSync(new URL("../src-tauri/src/commands.rs", import.meta.url), "utf8"),
+  ),
+);
 for (const art of ["azure", "elevenlabs", "openai", undefined]) {
   check(`${art} bleibt bei der kurzen Frist`, vertonungFristMs(art) === VERTONUNG_FRIST_MS);
 }

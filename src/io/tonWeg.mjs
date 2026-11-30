@@ -151,7 +151,7 @@ export function mitFrist(promise, ms, uhr = {}) {
 export const VERTONUNG_FRIST_MS = 4500;
 
 /**
- * Dasselbe für Gemini: eigene harte Frist im Kern
+ * Dasselbe für Gemini und OpenRouter: eigene harte Frist im Kern
  * (`tts_netzlage::GEMINI_FRIST`, 10 s) plus 0,5 s.
  */
 export const VERTONUNG_FRIST_GEMINI_MS = 10500;
@@ -162,7 +162,9 @@ export const VERTONUNG_FRIST_GEMINI_MS = 10500;
  * @returns {number}
  */
 export function vertonungFristMs(art) {
-  return art === "gemini" ? VERTONUNG_FRIST_GEMINI_MS : VERTONUNG_FRIST_MS;
+  return art === "gemini" || art === "openrouter"
+    ? VERTONUNG_FRIST_GEMINI_MS
+    : VERTONUNG_FRIST_MS;
 }
 
 /** Fehlertext, wenn die Vertonung die Frist im Frontend überschreitet. */

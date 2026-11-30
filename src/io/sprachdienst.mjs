@@ -14,6 +14,15 @@ export const DIENSTE = [
   { wert: "openai", name: "OpenAI (gpt-4o-mini-tts)", art: "openai" },
   { wert: "gemini_38_flash", name: "Gemini 3.8 Flash TTS", art: "gemini" },
   { wert: "gemini_38_lite", name: "Gemini 3.8 Flash-Lite TTS (günstiger)", art: "gemini" },
+  // Zusätzlich über OpenRouter (Spec `ansage-openrouter`): ein Schlüssel für
+  // alle Modelle. `modell` = OpenRouter-Modell-ID (Spiegel von Rust).
+  { wert: "openrouter_eleven_v2", name: "OpenRouter: ElevenLabs v2 (multilingual)", art: "openrouter", modell: "elevenlabs/eleven-multilingual-v2" },
+  { wert: "openrouter_eleven_v3", name: "OpenRouter: ElevenLabs v3", art: "openrouter", modell: "elevenlabs/eleven-v3" },
+  { wert: "openrouter_eleven_v4", name: "OpenRouter: ElevenLabs v4", art: "openrouter", modell: "elevenlabs/eleven-v4" },
+  { wert: "openrouter_eleven_flash", name: "OpenRouter: ElevenLabs Flash v2.5 (günstiger)", art: "openrouter", modell: "elevenlabs/eleven-flash-v2.5" },
+  { wert: "openrouter_gemini_38_flash", name: "OpenRouter: Gemini 3.8 Flash TTS", art: "openrouter", modell: "google/gemini-3.8-flash-tts" },
+  { wert: "openrouter_gemini_38_lite", name: "OpenRouter: Gemini 3.8 Flash-Lite TTS (günstiger)", art: "openrouter", modell: "google/gemini-3.8-flash-lite-tts" },
+  { wert: "openrouter_mai_voice", name: "OpenRouter: Microsoft MAI-Voice 2.1", art: "openrouter", modell: "microsoft/mai-voice-2.1" },
 ];
 
 /** Alte Werte → Nachfolger (Spiegel von Rust `config::dienst_normalisiert`):
@@ -42,7 +51,19 @@ const SCHLUESSEL = {
   elevenlabs: "elevenlabs_key",
   openai: "openai_key",
   gemini: "gemini_key",
+  openrouter: "openrouter_key",
 };
+
+/**
+ * Modell-Familie eines OpenRouter-Dienstes (`elevenlabs` | `google` |
+ * `microsoft`), sonst "". Spiegel von Rust `config::openrouter_familie`;
+ * Schlüssel von `openrouter_voices`.
+ */
+export function openrouterFamilie(dienst) {
+  const w = dienstNormalisiert(dienst);
+  const m = DIENSTE.find((d) => d.wert === w)?.modell ?? "";
+  return m.split("/")[0] ?? "";
+}
 
 /**
  * Ist der GEWÄHLTE Dienst vollständig eingerichtet? Spiegel von Rust
