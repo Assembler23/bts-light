@@ -5510,9 +5510,9 @@ impl TabletState {
         // Sätzen in BTP neu aufs Feld kommt, soll bei 0:0 beginnen und
         // nicht „einsteigen" (Review-Fund 11.11.2026). Nach einem Neustart
         // steht der Live-Stand aus `live-scores.json` wieder in `courts`.
-        if !self
+        if self
             .match_for_court(court_id)
-            .is_some_and(|m| m.id == match_id)
+            .is_none_or(|m| m.id != match_id)
         {
             return Vec::new();
         }
