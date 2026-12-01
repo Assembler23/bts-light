@@ -4,6 +4,12 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.478
+
+- **Sicherheits-Updates der Abhängigkeiten** – rustls 0.23.46 (TLS-Bibliothek, vier Hinweise), quinn-proto
+  0.11.18 und serde_with 3.21.0. Jeweils die kleinste abgesicherte Version. Für Nutzer
+  ändert sich nichts. glib (nur Linux-Build, nicht im Windows-Installer) bleibt, bis Tauri es anhebt.
+
 ## v0.9.477
 
 - **Sprachdienste über OpenRouter** – auf der Seite Ansagen gibt es zusätzlich Einträge mit „OpenRouter:"
