@@ -6,6 +6,8 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 ## v0.9.479
 
+- **Turnierkern 0.26.0** – gleiche Version wie badhub. Neu ist dort das Unentschieden beim Spiel nach Zeit
+  (nur in Gruppe, Schweizer System und Schleifchenturnier); ein solches Spiel erscheint als beendet ohne Sieger.
 - **Timer auf allen Anzeigen** – der Timer eines badhub-Turniers („Spiel nach Zeit“) steht jetzt auch
   auf der Zähltafel, in der Court-Übersicht (Kopfleiste) und auf der Kombi-Anzeige, mit denselben
   Farben wie am Feldmonitor (letzte Minute gelb, „Angehalten“, blinkendes „Abpfiff“). Monitore über

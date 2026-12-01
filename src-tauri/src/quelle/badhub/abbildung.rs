@@ -348,10 +348,15 @@ pub fn abbilden(stand: &TurnierStand, paket: &Paket) -> BtpSnapshot {
             let (entry1_id, team1, team1_seed) = team(s.oben, s.partner_oben);
             let (entry2_id, team2, team2_seed) = team(s.unten, s.partner_unten);
             let feld = s.feld.as_deref().and_then(|f| feld_zu(&felder, f));
-            let winner = s.ergebnis.as_ref().map(|e| match e.sieger {
-                Seite::Oben => 1u8,
-                Seite::Unten => 2u8,
-            });
+            // Kern 0.26.0: `sieger` ist bei einem Unentschieden (Spiel nach Zeit) leer — beendet ohne Sieger
+            let winner = s
+                .ergebnis
+                .as_ref()
+                .and_then(|e| e.sieger)
+                .map(|seite| match seite {
+                    Seite::Oben => 1u8,
+                    Seite::Unten => 2u8,
+                });
             // Erschöpfend, ohne Platzhalter: Ein neuer Status im Kern soll
             // hier am Compiler scheitern, nicht still „eingeplant“ werden.
             // Ein durch Rückzug entschiedenes Spiel (`durch_rueckzug`) ist
