@@ -1085,6 +1085,32 @@ am oberen Rand** (`#timer-overlay`, Plan 5) statt eines Vollbild-Overlays —
 Satzstand und Namen der darunterliegenden Match-View bleiben lesbar. Das
 Verhalten (`renderTimer`) ist unverändert; nur Layout/Optik.
 
+## Timer des Turniers (badhub-Turniere, seit v0.9.474)
+
+Läuft bei einem badhub-Turnier der Timer für alle Felder („Spiel nach Zeit“, gestartet in badhub
+unter „Spiele → Timer“), zeigen die Anzeigen die Restzeit — auf jeder Anzeige gleich gestaltet:
+
+| Anzeige | Wo |
+|---|---|
+| Feldmonitor | im Spielkopf neben der Feldnummer; ohne Spiel groß unten im Bild |
+| Zähltafel | klein unten in der Mitte |
+| Court-Übersicht | rechts in der Kopfleiste |
+| Kombi-Anzeige | oben in der Mitte |
+
+Die letzte Minute ist gelb, ein angehaltener Timer trägt **Angehalten**, nach Ablauf blinkt
+**Abpfiff** rot. Seit v0.9.479 auch auf Zähltafel, Übersicht und Kombi und über die Cloud (dafür
+muss der Relay neu ausgerollt sein). Bei BTP-Turnieren erscheint nichts.
+<!-- pruef: "Angehalten" in src/io/turnierTimer.mjs -->
+<!-- pruef: "Abpfiff" in src-tauri/assets/overview.html -->
+
+**Signalton (seit v0.9.479):** Auf Wunsch spielt ein Monitor zwei kurze Töne, wenn noch eine
+Minute bleibt, und drei lange beim Abpfiff. Standardmäßig ist der Ton **aus**. Eingeschaltet wird
+er je Gerät, indem man einmal `?timerton=1` an die Monitor-Adresse hängt, zum Beispiel
+`http://bts-light.local:8088/monitor?timerton=1`; das Gerät merkt es sich, auch wenn es später
+auf eine andere Anzeige umgeleitet wird. `?timerton=0` schaltet ihn wieder ab. Der Browser spielt
+Ton nur mit der Autoplay-Freigabe der Pi-Einrichtung oder nach einem Tastendruck/Klick am Gerät.
+<!-- pruef: "timerton" in src/io/turnierTimer.mjs -->
+
 ## Leerlauf-Anzeige (kein Spiel auf dem Feld)
 
 Steht kein Spiel auf einem zugewiesenen Feld, zeigt der Monitor

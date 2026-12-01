@@ -373,6 +373,15 @@ fn host_frame_deckeln(frame: HostFrame) -> (Option<HostFrame>, Option<&'static s
             }
             (Some(HostFrame::Begegnung { sicht, sichten }), hinweis)
         }
+        HostFrame::TurnierTimer {
+            mut timer,
+            host_now_ms,
+        } => {
+            if let Some(t) = timer.as_mut() {
+                t.deckeln();
+            }
+            (Some(HostFrame::TurnierTimer { timer, host_now_ms }), None)
+        }
         andere => (Some(andere), None),
     }
 }
@@ -1060,6 +1069,11 @@ struct Namespace {
     /// Vom Host bei Änderung gepusht; leer = kein Punktspiel. Positivliste
     /// ohne Personenschlüssel, höchstens vier.
     begegnungen: Vec<relay_proto::BegegnungSicht>,
+    /// Timer des Turniers („Spiel nach Zeit“, badhub-Turniere) für die
+    /// Cloud-Anzeigen — schon auf die Uhr des Relays umgerechnet. Vom Host
+    /// per `HostFrame::TurnierTimer` bei Änderung gepusht; jede neue
+    /// Host-Verbindung beginnt ohne. `None` = kein Timer (BTP-Turniere immer).
+    turnier_timer: Option<relay_proto::TurnierTimerView>,
     /// Meetingpoint-Stand aller Hallen (Spec `meetingpoint-spielbereit`),
     /// vom Host bei Änderung gepusht; je Seite auf die Halle zugeschnitten.
     meetingpoint: relay_proto::MeetingpointView,
@@ -1362,6 +1376,7 @@ impl Namespace {
             court_hall: HashMap::new(),
             prepared: Vec::new(),
             begegnungen: Vec::new(),
+            turnier_timer: None,
             meetingpoint: relay_proto::MeetingpointView::default(),
             freetext: Vec::new(),
             slaves: HashMap::new(),
@@ -1478,6 +1493,7 @@ impl Namespace {
         self.courts.clear();
         self.prepared.clear();
         self.begegnungen.clear();
+        self.turnier_timer = None;
         self.freetext.clear();
         self.meetingpoint = relay_proto::MeetingpointView::default();
         // Bilder und Logo geben dabei ihren Anteil am Bilder-Budget zurück.
@@ -2691,7 +2707,7 @@ fn build_monitor_state_mit(
         call_timer: monitor.map(|m| m.call_timer.clone()).unwrap_or_default(),
         // Den Stil setzt nur der Geräte-Arm (ADR 0068).
         stil: relay_proto::MonitorStil::Standard,
-        turnier_timer: None,
+        turnier_timer: namespace.turnier_timer.clone(),
     }
 }
 
@@ -3124,6 +3140,9 @@ async fn overview_health(
     // wächst mit derselben Last, unter der die Frist gebraucht wird
     // (Review-Fund 20.08.2026, dieselbe Überlegung wie beim Lesen der Uhr).
     let mut gelesen_ms = 0u64;
+    // Timer des Turniers (badhub): reist im Umschlag, nicht im Cache — er
+    // ändert sich ohne neuen Projektionsbau. Leer ohne Timer.
+    let mut timer_umschlag = String::new();
     let (courts, call_timer, seqs, push_fallback_slow) = {
         let mut map = broker.namespaces.lock().await;
         // **Die Uhr erst hinter dem Schloss lesen.** Davor gelesen, fehlte der
@@ -3137,6 +3156,9 @@ async fn overview_health(
         if let Some(antwort) = sperre(anzeige_lage(map.get(&ns), jetzt, broker.start_ms), &headers)
         {
             return antwort;
+        }
+        if let Some(t) = map.get(&ns).and_then(|n| n.turnier_timer.as_ref()) {
+            timer_umschlag = turnier_timer_umschlag(t);
         }
         if wunsch.is_none() {
             if let Some(n) = map.get(&ns) {
@@ -3350,6 +3372,12 @@ async fn overview_health(
             (courts_json, seqs_json, ct_text, etag)
         }
     };
+    // Mit Timer hängt die Marke auch an ihm; ohne bleibt sie wie bisher.
+    let etag = if timer_umschlag.is_empty() {
+        etag
+    } else {
+        uebersicht_marke(&courts_json, &format!("{ct_text}{timer_umschlag}"))
+    };
     if marke_passt(&headers, &etag) {
         return (
             StatusCode::NOT_MODIFIED,
@@ -3363,7 +3391,7 @@ async fn overview_health(
     // Von Hand zusammengesetzt statt über `json!`, damit die eben
     // serialisierte Feld-Liste nicht erneut durch `serde_json` läuft.
     let rumpf = format!(
-        "{{\"courts\":{courts_json},\"seqs\":{seqs_json},\"serverNowMs\":{},\"callTimer\":{ct_text}}}",
+        "{{\"courts\":{courts_json},\"seqs\":{seqs_json},\"serverNowMs\":{},\"callTimer\":{ct_text}{timer_umschlag}}}",
         now_ms()
     );
     (
@@ -3375,6 +3403,41 @@ async fn overview_health(
         rumpf,
     )
         .into_response()
+}
+
+/// Der Timer des Turniers als Zusatz zum Übersichts-Umschlag
+/// (`,"turnierTimer":{…}`) — gleiche Form wie im LAN.
+/// Zwei Stände des Turnier-Timers gelten als gleich, wenn sie sich nur im Ende
+/// um weniger als [`TIMER_TOLERANZ_MS`] unterscheiden (Umrechnung auf die
+/// Relay-Uhr je Frame, siehe `HostFrame::TurnierTimer`).
+fn timer_gleich(
+    a: Option<&relay_proto::TurnierTimerView>,
+    b: Option<&relay_proto::TurnierTimerView>,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            let ende = match (a.ends_at_ms, b.ends_at_ms) {
+                (None, None) => true,
+                (Some(x), Some(y)) => x.abs_diff(y) < TIMER_TOLERANZ_MS,
+                _ => false,
+            };
+            ende && a.minutes == b.minutes
+                && a.title == b.title
+                && a.paused == b.paused
+                && a.rest_s == b.rest_s
+        }
+        _ => false,
+    }
+}
+
+/// Toleranz für das umgerechnete Ende des Turnier-Timers.
+const TIMER_TOLERANZ_MS: u64 = 1_000;
+
+fn turnier_timer_umschlag(t: &relay_proto::TurnierTimerView) -> String {
+    serde_json::to_string(t)
+        .map(|j| format!(",\"turnierTimer\":{j}"))
+        .unwrap_or_default()
 }
 
 /// Darf ein frisch gebauter Stand abgelegt werden (Spec
@@ -5986,6 +6049,12 @@ fn try_claim_host(namespace: &mut Namespace, tx: &Tx, now: u64) -> HostClaim {
             // Neue Host-Sitzung: Der Feld-Deckel darf wieder einmal melden.
             namespace.feld_deckel_gemeldet = false;
             namespace.host_deckel_gemeldet.clear();
+            // Der Timer gehört zur Host-Sitzung: Ein neuer Host meldet ihn,
+            // falls er einen hat. Ein alter Host (oder ein BTP-Turnier) meldet
+            // nie einen — ein Rest vom vorigen Turnier bliebe sonst stehen.
+            if namespace.turnier_timer.take().is_some() {
+                namespace.bump_overview_rev();
+            }
             namespace.host_last_seen = now;
             // Der Turnier-PC ist (wieder) da. Hatten die Anzeigen schon die
             // Sperre gesehen, einmal anstoßen — sie holen sofort den Stand.
@@ -7644,6 +7713,24 @@ async fn handle_host_frame(broker: &Broker, ns: &str, frame: HostFrame, sender: 
             } else {
                 sichten
             };
+        }
+        HostFrame::TurnierTimer { timer, host_now_ms } => {
+            // Schon gedeckelt. Das Ende auf die Uhr des Relays umrechnen —
+            // dagegen zählen die Cloud-Anzeigen (`serverNowMs`). Einmal beim
+            // Eingang, damit der Wert bis zum nächsten Push stabil bleibt
+            // (Zustands-Marke der Monitore).
+            let timer = timer.map(|t| t.auf_empfaengeruhr(host_now_ms, now_ms()));
+            // Die Umrechnung trifft dasselbe Ende nur bis auf die Laufzeit des
+            // Frames (und die Auflösung der Uhr, unter Windows ~16 ms): ein
+            // erneut gesendeter, unveränderter Timer darf die Anzeigen nicht
+            // wecken.
+            if !timer_gleich(namespace.turnier_timer.as_ref(), timer.as_ref()) {
+                namespace.turnier_timer = timer;
+                // Übersicht neu bauen und alle Anzeigen sofort holen lassen —
+                // der Timer gilt für alle Felder zugleich.
+                namespace.bump_overview_rev();
+                alle_monitore_anstossen(namespace);
+            }
         }
         HostFrame::Prepared { mut prepared } => {
             // Aufgerufene Spiele der fernen Hallen für die Slave-Spielübersicht
@@ -16826,6 +16913,181 @@ mod tests {
             .unwrap();
         let json = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
         (status, marke, json)
+    }
+
+    fn tt_laeuft(ende: u64) -> relay_proto::TurnierTimerView {
+        relay_proto::TurnierTimerView {
+            minutes: 20,
+            title: Some("Runde 3".into()),
+            paused: false,
+            ends_at_ms: Some(ende),
+            rest_s: None,
+        }
+    }
+
+    async fn tt_monitor_json(broker: &Broker, ns: &str) -> serde_json::Value {
+        let r = monitor_state(
+            State(broker.clone()),
+            Path((ns.to_string(), 5)),
+            Query(ZweckQuery::default()),
+            Default::default(),
+        )
+        .await
+        .into_response();
+        assert_eq!(r.status(), StatusCode::OK);
+        let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        serde_json::from_slice(&b).unwrap()
+    }
+
+    async fn tt_uebersicht(broker: &Broker, ns: &str) -> (String, String) {
+        let r = overview_health(
+            State(broker.clone()),
+            Path(ns.to_string()),
+            Query(OverviewQuery { court: None }),
+            axum::http::HeaderMap::new(),
+        )
+        .await
+        .into_response();
+        assert_eq!(r.status(), StatusCode::OK);
+        let marke = r.headers()[header::ETAG].to_str().unwrap().to_string();
+        let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        (String::from_utf8(b.to_vec()).unwrap(), marke)
+    }
+
+    /// Timer des Turniers über die Cloud: Der Frame landet umgerechnet im
+    /// Monitor-Zustand und im Übersichts-Umschlag, weckt alle Anzeigen,
+    /// ändert die Marke — und ohne Timer bleibt alles wie bisher.
+    #[tokio::test]
+    async fn turnier_timer_frame_erreicht_monitor_und_uebersicht() {
+        let broker = Broker::new("https://example.test/bts-relay".into());
+        let ns = test_ns();
+        let (host, _hrx) = turnier_mit_stand(&broker, &ns).await;
+        let (mon, mut mon_rx) = kanal_test();
+        assert!(subscribe_monitor(&broker, &ns, None, &mon).await);
+
+        // Ohne Timer: kein Feld im Zustand, kein Zusatz im Umschlag.
+        let vorher = tt_monitor_json(&broker, &ns).await;
+        assert!(vorher.get("turnierTimer").is_none());
+        let (rumpf_ohne, marke_ohne) = tt_uebersicht(&broker, &ns).await;
+        assert!(!rumpf_ohne.contains("turnierTimer"));
+
+        // Turnier-PC-Uhr 10 s vor der Relay-Uhr: Ende 10 s früher.
+        let jetzt = now_ms();
+        handle_host_frame(
+            &broker,
+            &ns,
+            HostFrame::TurnierTimer {
+                timer: Some(tt_laeuft(jetzt + 600_000 + 10_000)),
+                host_now_ms: jetzt + 10_000,
+            },
+            &host,
+        )
+        .await;
+        assert!(mon_rx.try_recv().is_ok(), "alle Anzeigen werden geweckt");
+        let ende = broker.namespaces.lock().await[&ns]
+            .turnier_timer
+            .as_ref()
+            .and_then(|t| t.ends_at_ms)
+            .unwrap();
+        let rest = ende as i64 - jetzt as i64;
+        assert!(
+            (599_000..=601_000).contains(&rest),
+            "auf Relay-Uhr umgerechnet: {rest}"
+        );
+        let mit = tt_monitor_json(&broker, &ns).await;
+        assert_eq!(mit["turnierTimer"]["minutes"], serde_json::json!(20));
+        assert_eq!(mit["turnierTimer"]["endsAtMs"], serde_json::json!(ende));
+        let (rumpf_mit, marke_mit) = tt_uebersicht(&broker, &ns).await;
+        let v: serde_json::Value = serde_json::from_str(&rumpf_mit).unwrap();
+        assert_eq!(v["turnierTimer"]["title"], serde_json::json!("Runde 3"));
+        assert_ne!(marke_mit, marke_ohne, "der Timer gehört in die Marke");
+
+        // Derselbe Timer noch einmal: kein Anstoß.
+        while mon_rx.try_recv().is_ok() {}
+        handle_host_frame(
+            &broker,
+            &ns,
+            HostFrame::TurnierTimer {
+                timer: Some(tt_laeuft(jetzt + 610_000)),
+                host_now_ms: jetzt + 10_000,
+            },
+            &host,
+        )
+        .await;
+        assert!(mon_rx.try_recv().is_err(), "unverändert → still");
+
+        // Räumen: wieder genau der Stand ohne Timer, samt Marke.
+        handle_host_frame(
+            &broker,
+            &ns,
+            HostFrame::TurnierTimer {
+                timer: None,
+                host_now_ms: jetzt,
+            },
+            &host,
+        )
+        .await;
+        assert!(tt_monitor_json(&broker, &ns)
+            .await
+            .get("turnierTimer")
+            .is_none());
+        let (rumpf_weg, marke_weg) = tt_uebersicht(&broker, &ns).await;
+        assert!(!rumpf_weg.contains("turnierTimer"));
+        assert_eq!(marke_weg, marke_ohne);
+    }
+
+    /// Ein neuer Host beginnt ohne Timer; überlange Bezeichnungen werden
+    /// gekürzt; ein fremder Absender ändert nichts.
+    #[tokio::test]
+    async fn turnier_timer_neue_host_sitzung_deckel_und_fremder_absender() {
+        let broker = Broker::new("https://example.test/bts-relay".into());
+        let ns = test_ns();
+        let (host, _hrx) = turnier_mit_stand(&broker, &ns).await;
+        let mut lang = tt_laeuft(now_ms() + 60_000);
+        lang.title = Some("y".repeat(500));
+        handle_host_frame(
+            &broker,
+            &ns,
+            HostFrame::TurnierTimer {
+                timer: Some(lang),
+                host_now_ms: now_ms(),
+            },
+            &host,
+        )
+        .await;
+        let titel = broker.namespaces.lock().await[&ns]
+            .turnier_timer
+            .as_ref()
+            .and_then(|t| t.title.clone())
+            .unwrap();
+        assert_eq!(titel.chars().count(), relay_proto::MAX_TURNIER_TIMER_TITEL);
+
+        // Fremder Kanal: verworfen.
+        let (fremd, _frx) = kanal_test();
+        handle_host_frame(
+            &broker,
+            &ns,
+            HostFrame::TurnierTimer {
+                timer: None,
+                host_now_ms: 1,
+            },
+            &fremd,
+        )
+        .await;
+        assert!(broker.namespaces.lock().await[&ns].turnier_timer.is_some());
+
+        // Host weg, neuer Host übernimmt: Timer geräumt.
+        {
+            let mut map = broker.namespaces.lock().await;
+            let n = map.get_mut(&ns).unwrap();
+            n.host = None;
+            let (neu, _) = kanal_test();
+            assert!(matches!(
+                try_claim_host(n, &neu, now_ms()),
+                HostClaim::Accepted { .. }
+            ));
+            assert!(n.turnier_timer.is_none());
+        }
     }
 
     #[tokio::test]

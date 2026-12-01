@@ -559,6 +559,10 @@ where
     // nur bei Änderung; `None` erzwingt das erste Senden nach dem Verbinden.
     let mut meetingpoint_fp: Option<String> = None;
     let mut begegnung_fp: Option<String> = None;
+    // Timer des Turniers (badhub): zuletzt gesendeter Stand. Eine neue
+    // Verbindung beginnt beim Relay ohne Timer — deshalb startet auch dieser
+    // Merker leer, und ohne Timer (BTP immer) wird nie etwas gesendet.
+    let mut turnier_timer_zuletzt: Option<relay_proto::TurnierTimerView> = None;
     // Geräte-Steuerung: Feld-Zuweisungen/Befehle pushen, Geräteliste holen.
     let mut control_ticker = tokio::time::interval(CONTROL_TICK);
     control_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -657,6 +661,7 @@ where
                 // Relay erfährt „beendet“, bevor das Feld frei wird — sonst
                 // fiele die Zeile kurz auf „läuft“ zurück.
                 push_begegnung(ctx, &tx, &mut begegnung_fp);
+                push_turnier_timer(ctx, &tx, &mut turnier_timer_zuletzt);
                 push_all_courts(ctx, &tx, &mut last_match, &mut score_fp);
                 // Score-Spiegel-Sweep NACH den Zuweisungen (gleiche FIFO-Wire
                 // → der Relay kennt die Matches, bevor der Spiegel eintrifft).
@@ -1754,6 +1759,41 @@ fn push_begegnung(
     }
 }
 
+/// Was als Nächstes an Timer zu senden ist: `Some(frame)` nur, wenn sich der
+/// Stand gegenüber dem zuletzt gesendeten geändert hat. Der Merker beginnt je
+/// Verbindung bei `None` (= der Relay kennt keinen Timer) — ohne Timer
+/// entsteht so nie ein Frame, ein BTP-Turnier bleibt auf der Leitung
+/// byte-gleich.
+fn turnier_timer_frame(
+    timer: Option<relay_proto::TurnierTimerView>,
+    zuletzt: &mut Option<relay_proto::TurnierTimerView>,
+    host_now_ms: u64,
+) -> Option<HostFrame> {
+    if *zuletzt == timer {
+        return None;
+    }
+    zuletzt.clone_from(&timer);
+    Some(HostFrame::TurnierTimer { timer, host_now_ms })
+}
+
+/// Pusht den Timer des Turniers (badhub, „Spiel nach Zeit“) an den Relay,
+/// damit die Cloud-Anzeigen ihn zeigen. Ein Relay ohne diesen Frame verwirft
+/// ihn still.
+fn push_turnier_timer(
+    ctx: &ServerCtx,
+    tx: &mpsc::UnboundedSender<WsMessage>,
+    zuletzt: &mut Option<relay_proto::TurnierTimerView>,
+) {
+    // Nicht lesbare Konfiguration: nichts senden statt den Timer zu räumen.
+    let Ok(config) = ctx.app_config_arc_result() else {
+        return;
+    };
+    let timer = crate::quelle::turnier_timer(&config);
+    if let Some(frame) = turnier_timer_frame(timer, zuletzt, crate::tablet::monitor::now_ms()) {
+        let _ = tx.send(text(&frame));
+    }
+}
+
 /// Pusht den Meetingpoint-Stand aller Hallen an den Relay — nur bei
 /// Änderung. Der Relay schneidet ihn je Seite auf die Halle zu.
 fn push_meetingpoint(
@@ -2034,6 +2074,50 @@ mod tests {
             rest.get("tv"),
             Some(&relay_proto::MonitorTarget::InfoBegegnung)
         );
+    }
+
+    #[test]
+    fn turnier_timer_frame_nur_bei_aenderung_und_nie_ohne_timer() {
+        let laeuft = relay_proto::TurnierTimerView {
+            minutes: 15,
+            title: None,
+            paused: false,
+            ends_at_ms: Some(1_000_000),
+            rest_s: None,
+        };
+        let mut zuletzt = None;
+        // Ohne Timer (BTP-Turnier): nie ein Frame, auch nicht beim ersten Takt.
+        assert_eq!(super::turnier_timer_frame(None, &mut zuletzt, 7), None);
+        assert_eq!(super::turnier_timer_frame(None, &mut zuletzt, 8), None);
+        // Timer startet: einmal senden, danach still.
+        assert_eq!(
+            super::turnier_timer_frame(Some(laeuft.clone()), &mut zuletzt, 9),
+            Some(HostFrame::TurnierTimer {
+                timer: Some(laeuft.clone()),
+                host_now_ms: 9
+            })
+        );
+        assert_eq!(
+            super::turnier_timer_frame(Some(laeuft.clone()), &mut zuletzt, 10),
+            None
+        );
+        // Angehalten: geänderter Stand.
+        let steht = relay_proto::TurnierTimerView {
+            paused: true,
+            ends_at_ms: None,
+            rest_s: Some(42),
+            ..laeuft
+        };
+        assert!(super::turnier_timer_frame(Some(steht), &mut zuletzt, 11).is_some());
+        // Beendet: einmal räumen, danach wieder still.
+        assert_eq!(
+            super::turnier_timer_frame(None, &mut zuletzt, 12),
+            Some(HostFrame::TurnierTimer {
+                timer: None,
+                host_now_ms: 12
+            })
+        );
+        assert_eq!(super::turnier_timer_frame(None, &mut zuletzt, 13), None);
     }
 
     #[test]

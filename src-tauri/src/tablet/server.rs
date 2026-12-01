@@ -1469,6 +1469,18 @@ async fn health(
         etag = marke;
     }
 
+    // Timer des Turniers (nur badhub): reist im Umschlag mit, nicht im
+    // Cache — er ändert sich ohne neuen Bau. Mit Timer hängt die Marke auch
+    // an ihm; ohne bleibt Antwort und Marke byte-gleich wie bisher.
+    let timer_umschlag = turnier_timer_umschlag(crate::quelle::turnier_timer(&cfg).as_ref());
+    if !timer_umschlag.is_empty() {
+        etag = inhalts_marke(
+            ctx.tablet.process_tag(),
+            &courts_json,
+            &format!("{call_timer_json}{timer_umschlag}"),
+        );
+    }
+
     // Unveränderter Stand → Bestätigung statt Inhalt. Spart dem
     // Fallback-Poll die ganzen Nutzdaten (Spec monitor-livestand-push, S1);
     // die Anzeige zeigt einfach weiter, was sie hat.
@@ -1497,7 +1509,7 @@ async fn health(
         // CourtID → Zahl. Neben der Feld-Liste statt darin, damit die Marke
         // der Antwort stabil bleibt, solange sich die Anzeige nicht ändert.
         "{{\"ok\":true,\"courts\":{courts_json},\"seqs\":{seqs_json},\
-         \"serverNowMs\":{jetzt},\"callTimer\":{call_timer_json}}}"
+         \"serverNowMs\":{jetzt},\"callTimer\":{call_timer_json}{timer_umschlag}}}"
     );
     ctx.tablet
         .perf()
@@ -1510,6 +1522,14 @@ async fn health(
         json,
     )
         .into_response()
+}
+
+/// Der Timer des Turniers als Zusatz zum Übersichts-Umschlag
+/// (`,"turnierTimer":{…}`), leer ohne Timer — gleiche Form wie am Relay.
+pub(crate) fn turnier_timer_umschlag(t: Option<&relay_proto::TurnierTimerView>) -> String {
+    t.and_then(|t| serde_json::to_string(t).ok())
+        .map(|j| format!(",\"turnierTimer\":{j}"))
+        .unwrap_or_default()
 }
 
 /// Die Feld-Liste als fertiges JSON samt ihrer Marke — aus dem Antwortcache,
@@ -1807,7 +1827,7 @@ async fn monitor_state(
         },
     );
     let mut state = state;
-    state.turnier_timer = turnier_timer_fuer(&cfg);
+    state.turnier_timer = crate::quelle::turnier_timer(&cfg);
     // Wie bei `/health` selbst serialisiert, um die Antwortgröße zu kennen
     // (Spec monitor-livestand-push, S0). Derselbe Body geht in die Antwort;
     // die Marke (ohne server_now_ms/seq) entscheidet zwischen 200 und 304.
@@ -1820,15 +1840,6 @@ async fn monitor_state(
         perf::Quelle::aus_query(q.src.as_deref()),
         json,
     )
-}
-
-/// Timer des Turniers für die Feldmonitore („Spiel nach Zeit“). Nur bei
-/// Quelle badhub — ein BTP-Turnier fragt den Kern-Zustand gar nicht erst.
-fn turnier_timer_fuer(config: &AppConfig) -> Option<relay_proto::TurnierTimerView> {
-    if config.quelle != crate::config::QuelleArt::Badhub {
-        return None;
-    }
-    crate::quelle::badhub::turnier_timer()
 }
 
 /// Effektive Hallen-Farbe des Felds (Spec hallen-farben) — über die
@@ -1905,7 +1916,7 @@ async fn monitor_device_state(
             if ist_tafel {
                 s.redirect_to = Some(format!("/court/{court_id}/tafel"));
             }
-            s.turnier_timer = turnier_timer_fuer(&cfg);
+            s.turnier_timer = crate::quelle::turnier_timer(&cfg);
             s.stil = stil;
             s
         }
@@ -2740,11 +2751,17 @@ async fn combo_state(
         .ausrichtung_fuer(q.device.as_deref().filter(|d| !d.is_empty()));
     // serverNowMs reicht combo.html die Server-Zeit für den Pausen-Countdown
     // durch (Pi hat evtl. keine synchrone Uhr; endsAt steht in Server-Zeit).
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "courts": courts,
         "serverNowMs": monitor::now_ms(),
         "vertical": vertical,
     });
+    // Timer des Turniers (nur badhub) — ohne Timer fehlt der Schlüssel.
+    if let Some(t) = crate::quelle::turnier_timer(&ctx.app_config_arc()) {
+        if let (Some(obj), Ok(v)) = (payload.as_object_mut(), serde_json::to_value(t)) {
+            obj.insert("turnierTimer".into(), v);
+        }
+    }
     ([(header::CACHE_CONTROL, "no-store")], Json(payload))
 }
 
@@ -4995,6 +5012,24 @@ pub(crate) async fn handle_score(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ohne Timer bleibt der Übersichts-Umschlag byte-gleich; mit Timer
+    /// kommt genau ein Schlüssel `turnierTimer` dazu.
+    #[test]
+    fn turnier_timer_umschlag_leer_ohne_timer() {
+        assert_eq!(turnier_timer_umschlag(None), "");
+        let t = relay_proto::TurnierTimerView {
+            minutes: 5,
+            title: None,
+            paused: true,
+            ends_at_ms: None,
+            rest_s: Some(61),
+        };
+        assert_eq!(
+            turnier_timer_umschlag(Some(&t)),
+            r#","turnierTimer":{"minutes":5,"paused":true,"restS":61}"#
+        );
+    }
 
     #[test]
     fn netto_minuten_erster_punkt_bis_ende_auf_brutto_geklemmt() {

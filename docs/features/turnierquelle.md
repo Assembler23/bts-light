@@ -59,7 +59,7 @@ nicht die eingestellte Quelle.
 | Kopplung | Tauri-Command `badhub_koppeln(code, geraet_name)` → `POST koppeln {code, install_id, name}` → `GET turnier/paket` → Ablage → `config.badhub_turnier`. `badhub_turnier_info` für den Assistenten |
 | Abgleich | alle 5 s `GET turnier/ereignisse?ab=<n>&max=500` (seitenweise bis zum Kopf, siehe „Paket in Teilen“), alle 60 s `GET turnier/paket` mit `If-None-Match` (ETag-Header, sonst `stammdaten_etag`). Offline bleibt der letzte Stand; 401/403 hält den Abgleich bis zum nächsten Start an |
 | API-Basis | aus der Push-Adresse (`badhub.url`, folgt damit dem Testsystem-Schalter) + `/api/torg/v1`, beim Koppeln in `badhub_turnier.basis` festgehalten — das Token geht nie an das andere System. Nur `https://` (Ausnahme `localhost`/`127.0.0.1` für Tests) |
-| Kern | Crate `turnierkern` (privates Repo `Assembler23/turnierkern`, Tag `v0.25.0`, seit v0.9.473), `KERN_VERSION` gleich dem Tag (Test). Weicht `paket.kern_version` ab, zeigt der Assistent einen Hinweis; Lesen geht, solange das Protokoll keine Ereignisarten enthält, die diese Version nicht kennt (neue Befehle eines neueren Kerns, z. B. `zaehlweise_festlegen` ab 0.14.0, lassen das Falten scheitern — deshalb bts-light zusammen mit dem Kern in badhub aktualisieren), Schreiben (L3) verlangt Gleichstand |
+| Kern | Crate `turnierkern` (privates Repo `Assembler23/turnierkern`, Tag `v0.26.0`, seit v0.9.479), `KERN_VERSION` gleich dem Tag (Test). Weicht `paket.kern_version` ab, zeigt der Assistent einen Hinweis; Lesen geht, solange das Protokoll keine Ereignisarten enthält, die diese Version nicht kennt (neue Befehle eines neueren Kerns, z. B. `zaehlweise_festlegen` ab 0.14.0, lassen das Falten scheitern — deshalb bts-light zusammen mit dem Kern in badhub aktualisieren), Schreiben (L3) verlangt Gleichstand |
 
 ### Ablage und Verschlüsselung
 
@@ -349,5 +349,29 @@ Turnier-PC den Stand an den Anzeige-Zustand der Feldmonitore (`MonitorState.turn
   nächste Timer-Befehl kommt).
 - Kein Timer oder Quelle BTP: das Feld fehlt im JSON, die Antwort ist byte-gleich wie zuvor.
 
-Offen: Monitore über die Cloud (der Relay bekommt den Timer nicht, `MonitorUpload` trägt ihn nicht),
-Zähltafel, Übersicht und Kombi-Anzeige, Signalton.
+### Alle Anzeigen, Cloud und Signalton (v0.9.479)
+
+- **Cloud:** Der Host pusht den Timer als `HostFrame::TurnierTimer { timer, hostNowMs }`
+  (`tablet/relay_client.rs` `push_turnier_timer`/`turnier_timer_frame`), nur bei Änderung. Der
+  Merker beginnt je Verbindung leer, und eine neue Host-Verbindung beginnt am Relay ohne Timer
+  (`try_claim_host`) — ohne Timer, also bei jedem BTP-Turnier, entsteht nie ein Frame. Der Relay
+  rechnet `endsAtMs` beim Eingang mit `hostNowMs` auf seine eigene Uhr um
+  (`TurnierTimerView::auf_empfaengeruhr`), kürzt den Titel (`MAX_TURNIER_TIMER_TITEL`), stößt alle
+  Anzeigen an und reicht ihn in `MonitorState.turnierTimer` und im Übersichts-Umschlag weiter. Ein
+  Relay ohne den Frame verwirft ihn still — **Relay-Deploy vor dem Client**, sonst sehen
+  Cloud-Monitore keinen Timer.
+- **Übersicht und Kombi:** `/health` (LAN und Relay) trägt den Timer als Umschlag-Feld
+  `turnierTimer` neben `callTimer`, nicht im Antwortcache; mit Timer geht er in die Marke ein, ohne
+  bleiben Antwort und Marke byte-gleich. `/combo/state` (nur LAN) trägt denselben Schlüssel.
+- **Zähltafel:** liest `MonitorState` wie der Feldmonitor.
+- **Eine Darstellung für alle:** `src/io/turnierTimer.mjs` (Lage, Zeichnen, Signal, Ton,
+  `turnierTimerAnzeige`) als wortgleiche Inline-Kopie in `monitor.html`, `tafel.html`,
+  `overview.html` und `combo.html`, dazu der CSS-Block `<turnier-timer.css>`; beides prüft
+  `scripts/test-turnier-timer.mjs`.
+- **Signalton:** zwei kurze Töne bei einer Minute Rest, drei lange beim Abpfiff — nur beim
+  Übergang, nie beim Laden. Standard aus; je Gerät mit `?timerton=1` an der Monitor-Adresse
+  eingeschaltet (`?timerton=0` aus), im Browser des Geräts gemerkt (`localStorage`
+  `bts-turnier-timer-ton`), überlebt so jede Umleitung auf eine andere Anzeige. Ton braucht die
+  Autoplay-Freigabe der Pi-Einrichtung oder eine Geste am Gerät.
+
+Nicht umgesetzt: Stream-Einblendung, Spielfolge und die übrigen Info-Seiten zeigen keinen Timer.
