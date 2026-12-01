@@ -3407,6 +3407,33 @@ async fn overview_health(
 
 /// Der Timer des Turniers als Zusatz zum Übersichts-Umschlag
 /// (`,"turnierTimer":{…}`) — gleiche Form wie im LAN.
+/// Zwei Stände des Turnier-Timers gelten als gleich, wenn sie sich nur im Ende
+/// um weniger als [`TIMER_TOLERANZ_MS`] unterscheiden (Umrechnung auf die
+/// Relay-Uhr je Frame, siehe `HostFrame::TurnierTimer`).
+fn timer_gleich(
+    a: Option<&relay_proto::TurnierTimerView>,
+    b: Option<&relay_proto::TurnierTimerView>,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            let ende = match (a.ends_at_ms, b.ends_at_ms) {
+                (None, None) => true,
+                (Some(x), Some(y)) => x.abs_diff(y) < TIMER_TOLERANZ_MS,
+                _ => false,
+            };
+            ende && a.minutes == b.minutes
+                && a.title == b.title
+                && a.paused == b.paused
+                && a.rest_s == b.rest_s
+        }
+        _ => false,
+    }
+}
+
+/// Toleranz für das umgerechnete Ende des Turnier-Timers.
+const TIMER_TOLERANZ_MS: u64 = 1_000;
+
 fn turnier_timer_umschlag(t: &relay_proto::TurnierTimerView) -> String {
     serde_json::to_string(t)
         .map(|j| format!(",\"turnierTimer\":{j}"))
@@ -7693,7 +7720,11 @@ async fn handle_host_frame(broker: &Broker, ns: &str, frame: HostFrame, sender: 
             // Eingang, damit der Wert bis zum nächsten Push stabil bleibt
             // (Zustands-Marke der Monitore).
             let timer = timer.map(|t| t.auf_empfaengeruhr(host_now_ms, now_ms()));
-            if namespace.turnier_timer != timer {
+            // Die Umrechnung trifft dasselbe Ende nur bis auf die Laufzeit des
+            // Frames (und die Auflösung der Uhr, unter Windows ~16 ms): ein
+            // erneut gesendeter, unveränderter Timer darf die Anzeigen nicht
+            // wecken.
+            if !timer_gleich(namespace.turnier_timer.as_ref(), timer.as_ref()) {
                 namespace.turnier_timer = timer;
                 // Übersicht neu bauen und alle Anzeigen sofort holen lassen —
                 // der Timer gilt für alle Felder zugleich.
