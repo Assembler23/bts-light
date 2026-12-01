@@ -2071,6 +2071,27 @@ Der Dienst lauscht auf `127.0.0.1:8090` (`PORT`), QR-Codes zeigen auf
   verwenden". Das macht Liveticker und Cloud-Relay unabhängig vom
   Router-DNS.
 
+## Timer des Turniers (seit v0.9.479)
+
+Der Timer eines badhub-Turniers („Spiel nach Zeit“, Kern ab 0.24.0) erreicht die Cloud-Anzeigen über
+einen eigenen Frame.
+
+- **Frame:** `HostFrame::TurnierTimer { timer, hostNowMs }` (`"type":"turnier_timer"`). `timer` ist
+  eine `TurnierTimerView` (`minutes`, `title`, `paused`, `endsAtMs` bzw. `restS`); fehlt er, räumt
+  der Frame den Timer. Der Host sendet nur bei Änderung, und sein Merker beginnt je Verbindung
+  leer: **Ohne Timer — bei jedem BTP-Turnier — geht nie ein Frame über die Leitung.**
+- **Neue Host-Verbindung:** `try_claim_host` räumt den Timer; ein Host meldet ihn danach neu. So
+  bleibt kein Rest eines vorigen Turniers stehen, auch nicht unter einem alten Host.
+- **Uhr:** Der Relay rechnet `endsAtMs` beim Eingang mit `hostNowMs` auf seine Uhr um
+  (`TurnierTimerView::auf_empfaengeruhr`); die Anzeigen zählen gegen sein `serverNowMs`. Danach ist
+  der Wert bis zum nächsten Push fest — die Marke bleibt stabil.
+- **Ausgabe:** `MonitorState.turnierTimer` (Feldmonitor, Zähltafel) und das Umschlag-Feld
+  `turnierTimer` der Übersicht (`/{ns}/health`), das ohne Timer fehlt; mit Timer hängt die Marke
+  der Übersicht auch an ihm.
+- **Deckel:** Titel höchstens `MAX_TURNIER_TIMER_TITEL` (80) Zeichen.
+- **Anstoß:** Ein geänderter Timer hebt die Revision der Übersicht und stößt alle Anzeigen an.
+- **Reihenfolge beim Ausrollen:** Relay vor dem Client — ein alter Relay verwirft den Frame still.
+
 ## Begegnung eines Punktspiels (Spec [punktspiel-monitoransicht](features/punktspiel-monitoransicht.md), ADR [0109](adr/0109-begegnungs-sicht-ueber-den-relay-und-logo-per-vereins-id.md))
 
 Die Monitoransicht „Begegnung“ zeigt alle Spiele eines Punktspiels und den Gesamtstand. Der Relay kennt von sich aus

@@ -4,6 +4,16 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.479
+
+- **Timer auf allen Anzeigen** – der Timer eines badhub-Turniers („Spiel nach Zeit“) steht jetzt auch
+  auf der Zähltafel, in der Court-Übersicht (Kopfleiste) und auf der Kombi-Anzeige, mit denselben
+  Farben wie am Feldmonitor (letzte Minute gelb, „Angehalten“, blinkendes „Abpfiff“). Monitore über
+  die Cloud zeigen ihn ebenfalls; dafür muss der Relay neu ausgerollt werden.
+- **Signalton zum Timer** – auf Wunsch je Monitor: zwei kurze Töne bei noch einer Minute, drei lange
+  beim Abpfiff. Standardmäßig aus; eingeschaltet mit `?timerton=1` an der Monitor-Adresse, das Gerät
+  merkt es sich. Bei BTP-Turnieren ändert sich nichts.
+
 ## v0.9.478
 
 - **Sicherheits-Updates der Abhängigkeiten** – rustls 0.23.46 (TLS-Bibliothek, vier Hinweise), quinn-proto

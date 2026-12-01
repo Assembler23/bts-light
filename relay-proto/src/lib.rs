@@ -875,6 +875,36 @@ pub struct TurnierTimerView {
     pub rest_s: Option<u32>,
 }
 
+/// Längste Bezeichnung des Turnier-Timers, die der Relay annimmt (Zeichen).
+pub const MAX_TURNIER_TIMER_TITEL: usize = 80;
+
+impl TurnierTimerView {
+    /// Rechnet das Ende eines laufenden Timers von der Uhr des Turnier-PCs
+    /// auf die Uhr des Empfängers um (Relay): Die Cloud-Anzeigen zählen gegen
+    /// dessen `serverNowMs`. `host_now_ms = 0` (Absender ohne Zeitstempel) =
+    /// keine Umrechnung. Die eingefrorene Restzeit braucht keine Uhr.
+    pub fn auf_empfaengeruhr(mut self, host_now_ms: u64, empfaenger_now_ms: u64) -> Self {
+        if host_now_ms > 0 {
+            if let Some(ende) = self.ends_at_ms {
+                let versatz = i128::from(empfaenger_now_ms) - i128::from(host_now_ms);
+                let neu = (i128::from(ende) + versatz).clamp(0, i128::from(u64::MAX));
+                self.ends_at_ms = Some(neu as u64);
+            }
+        }
+        self
+    }
+
+    /// Kürzt die Bezeichnung auf [`MAX_TURNIER_TIMER_TITEL`] Zeichen — der
+    /// Relay vertraut dem Host nicht.
+    pub fn deckeln(&mut self) {
+        if let Some(t) = self.title.as_mut() {
+            if t.chars().count() > MAX_TURNIER_TIMER_TITEL {
+                *t = t.chars().take(MAX_TURNIER_TIMER_TITEL).collect();
+            }
+        }
+    }
+}
+
 /// Aufruf-Timer-Einstellungen für die Monitor-Anzeige (gespiegelt aus der
 /// App-Config). Der Monitor rechnet die hochzählende Uhr und den fälligen
 /// Aufruf selbst aus `on_court_since_ms` + `server_now_ms`.
@@ -3303,6 +3333,19 @@ pub enum HostFrame {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         sichten: Vec<BegegnungSicht>,
     },
+    /// Timer des Turniers („Spiel nach Zeit“, badhub-Turniere, Kern ab
+    /// 0.24.0) für die Cloud-Anzeigen. Nur bei Änderung gepusht; eine neue
+    /// Host-Verbindung beginnt am Relay ohne Timer. Ein BTP-Turnier sendet
+    /// diesen Frame nie — die Leitung bleibt dort byte-gleich. `timer: None`
+    /// räumt einen zuvor gesendeten Timer. `host_now_ms` ist die Uhr des
+    /// Turnier-PCs beim Senden: Der Relay rechnet das Ende damit auf seine
+    /// eigene Uhr um. Ein Relay ohne diesen Frame verwirft ihn still.
+    TurnierTimer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timer: Option<TurnierTimerView>,
+        #[serde(rename = "hostNowMs", default)]
+        host_now_ms: u64,
+    },
     /// Antwort auf einen weitergeleiteten Meetingpoint-Check-in.
     MeetingpointAck {
         #[serde(rename = "reqId")]
@@ -4950,6 +4993,85 @@ mod tests {
                 state: None,
             }
         );
+    }
+
+    #[test]
+    fn turnier_timer_frame_roundtrip_und_leitung() {
+        let laeuft = TurnierTimerView {
+            minutes: 20,
+            title: Some("Runde 3".into()),
+            paused: false,
+            ends_at_ms: Some(1_800_000_600_000),
+            rest_s: None,
+        };
+        roundtrip(&HostFrame::TurnierTimer {
+            timer: Some(laeuft.clone()),
+            host_now_ms: 1_800_000_000_000,
+        });
+        roundtrip(&HostFrame::TurnierTimer {
+            timer: Some(TurnierTimerView {
+                paused: true,
+                ends_at_ms: None,
+                rest_s: Some(75),
+                ..laeuft.clone()
+            }),
+            host_now_ms: 1,
+        });
+        // Räumen: ohne `timer` auf der Leitung.
+        let json = serde_json::to_string(&HostFrame::TurnierTimer {
+            timer: None,
+            host_now_ms: 5,
+        })
+        .unwrap();
+        assert_eq!(json, r#"{"type":"turnier_timer","hostNowMs":5}"#);
+        // Ein Absender ohne Zeitstempel bleibt lesbar.
+        let alt: HostFrame = serde_json::from_str(
+            r#"{"type":"turnier_timer","timer":{"minutes":5,"paused":true,"restS":9}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            alt,
+            HostFrame::TurnierTimer {
+                timer: Some(TurnierTimerView {
+                    rest_s: Some(9),
+                    ..
+                }),
+                host_now_ms: 0
+            }
+        ));
+    }
+
+    #[test]
+    fn turnier_timer_auf_empfaengeruhr_und_deckel() {
+        let t = TurnierTimerView {
+            minutes: 10,
+            title: Some("x".repeat(200)),
+            paused: false,
+            ends_at_ms: Some(10_000),
+            rest_s: None,
+        };
+        // Relay-Uhr 3 s hinter dem Turnier-PC → Ende 3 s früher.
+        assert_eq!(
+            t.clone().auf_empfaengeruhr(50_000, 47_000).ends_at_ms,
+            Some(7_000)
+        );
+        // Ohne Zeitstempel unverändert, nie unter null.
+        assert_eq!(
+            t.clone().auf_empfaengeruhr(0, 47_000).ends_at_ms,
+            Some(10_000)
+        );
+        assert_eq!(t.clone().auf_empfaengeruhr(90_000, 1).ends_at_ms, Some(0));
+        // Angehalten: nur die Restzeit, nichts umzurechnen.
+        let steht = TurnierTimerView {
+            paused: true,
+            ends_at_ms: None,
+            rest_s: Some(30),
+            ..t.clone()
+        };
+        assert_eq!(steht.clone().auf_empfaengeruhr(9, 1), steht);
+        let mut d = t;
+        d.deckeln();
+        assert_eq!(d.title.unwrap().chars().count(), MAX_TURNIER_TIMER_TITEL);
     }
 
     #[test]

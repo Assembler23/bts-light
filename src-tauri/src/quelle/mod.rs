@@ -32,6 +32,16 @@ pub fn begegnung_sichten(config: &AppConfig) -> Vec<relay_proto::BegegnungSicht>
     }
 }
 
+/// Timer des Turniers für die Anzeigen („Spiel nach Zeit“, Kern ab 0.24.0)
+/// — nur bei der Quelle badhub. Ein BTP-Turnier (und ein Punktspiel) fragt
+/// den Kern-Zustand gar nicht erst: `None`, die Anzeigen bleiben byte-gleich.
+pub fn turnier_timer(config: &AppConfig) -> Option<relay_proto::TurnierTimerView> {
+    match config.quelle {
+        QuelleArt::Badhub => badhub::turnier_timer(),
+        QuelleArt::Btp | QuelleArt::Punktspiel => None,
+    }
+}
+
 /// Liest den aktuellen Turnierstand aus der eingestellten Quelle.
 ///
 /// Für BTP genau der bisherige Abruf (`client::fetch_snapshot` mit Host,
@@ -281,6 +291,20 @@ mod tests {
             ..AppConfig::default()
         };
         (config, zaehler)
+    }
+
+    /// BTP und Punktspiel fragen den Kern-Zustand nie: kein Timer, die
+    /// Anzeigen bleiben byte-gleich — auch wenn ein badhub-Zustand im Speicher
+    /// läge.
+    #[test]
+    fn turnier_timer_nur_bei_quelle_badhub() {
+        for quelle in [QuelleArt::Btp, QuelleArt::Punktspiel] {
+            let config = AppConfig {
+                quelle,
+                ..AppConfig::default()
+            };
+            assert_eq!(turnier_timer(&config), None);
+        }
     }
 
     fn update(id: i64) -> MatchUpdate {
