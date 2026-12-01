@@ -1909,7 +1909,12 @@ am Server bereits, dort ist nichts zu ändern.
   Nicht-Azure-Dienst bleiben auch die Azure-Felder leer — ein **alter** Slave
   sieht dann keine Stimme und spricht still mit seiner Ersatzstimme; für die
   neuen Dienste müssen Slaves mit aktualisiert werden. Leeres `dienst` (alter
-  Master) = Azure. Das Slave-Frontend sieht nur `CloudAnnounce.azure_dienst`,
+  Master) = Azure. Seit **v0.9.477** (Spec `ansage-openrouter`) zusätzlich
+  `openrouter_key` (Secret) und `openrouter_voices` (Familie → Stimme),
+  gesendet nur bei gewähltem `openrouter_*`-Dienst. Ein Relay vor v0.9.477
+  verwirft die Felder beim Einlesen, der Slave bleibt dann bei seiner
+  Ersatzstimme. Für die Vererbung muss der Relay also neu ausgerollt werden.
+  Das Slave-Frontend sieht nur `CloudAnnounce.azure_dienst`,
   nie einen Schlüssel. Der Relay muss neu ausgerollt sein, sonst fallen die
   neuen Felder beim Durchreichen weg.
 

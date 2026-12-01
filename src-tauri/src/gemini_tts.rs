@@ -17,7 +17,7 @@ const URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions
 
 /// Sprechweise für `speech_metadata.style` — englisch, wie in Googles
 /// Beispielen; die Sprache der Ansage erkennt das Modell am Text.
-fn stil(t: &TtsText) -> String {
+pub(crate) fn stil(t: &TtsText) -> String {
     let sprache = if t.sprache == "en" {
         "English"
     } else {
@@ -56,7 +56,7 @@ fn anfrage(modell: &str, voice: &str, t: &TtsText) -> serde_json::Value {
 }
 
 /// Abtastrate aus dem MIME-Typ (`audio/l16;rate=24000`), sonst 24 kHz.
-fn rate_aus_mime(mime: &str) -> u32 {
+pub(crate) fn rate_aus_mime(mime: &str) -> u32 {
     mime.split(';')
         .find_map(|teil| teil.trim().strip_prefix("rate="))
         .and_then(|r| r.parse().ok())

@@ -181,9 +181,9 @@ fn laden(wurzel: &Path) -> Result<AppConfig, String> {
     if cfg.quelle != QuelleArt::Punktspiel {
         return Err("Ohne Oberfläche läuft nur die Quelle „Punktspiel“.".into());
     }
-    if !crate::badhub_host::ist_badhub_adresse(&cfg.badhub.url)
-        && !(cfg!(debug_assertions) && cfg.badhub.url.starts_with("http://127.0.0.1:"))
-    {
+    // Erlaubt: badhub, im Debug-Bau zusätzlich ein lokaler Testserver.
+    let lokal_im_debug = cfg!(debug_assertions) && cfg.badhub.url.starts_with("http://127.0.0.1:");
+    if !(crate::badhub_host::ist_badhub_adresse(&cfg.badhub.url) || lokal_im_debug) {
         return Err("Die Konfiguration zeigt nicht auf badhub.".into());
     }
     Ok(cfg)

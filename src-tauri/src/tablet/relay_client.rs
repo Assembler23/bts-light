@@ -1913,6 +1913,22 @@ fn azure_share_aus(az: &crate::config::AzureTtsConfig) -> Option<relay_proto::Az
             s.gemini_key = az.gemini_key.clone();
             s.gemini_voice = az.gemini_voice.clone();
         }
+        DienstArt::OpenRouter(_) => {
+            s.openrouter_key = az.openrouter_key.clone();
+            // Nur bekannte Familien mit gültiger Stimme: hält den Share sicher
+            // unter dem 8-KiB-Deckel des Relays (sonst fiele die ganze
+            // Vererbung still weg) und schickt nichts, was der Slave ohnehin
+            // verwerfen würde.
+            s.openrouter_voices = az
+                .openrouter_voices
+                .iter()
+                .filter(|(familie, stimme)| {
+                    ["elevenlabs", "google", "microsoft"].contains(&familie.as_str())
+                        && crate::openrouter_tts::stimme_gueltig(stimme)
+                })
+                .map(|(f, v)| (f.clone(), v.clone()))
+                .collect();
+        }
     }
     Some(s)
 }
@@ -2088,9 +2104,11 @@ mod tests {
             elevenlabs_key: "el".into(),
             openai_key: "oa".into(),
             gemini_key: "gm".into(),
+            openrouter_key: "or".into(),
             ..Default::default()
         };
         let s = super::azure_share_aus(&az).unwrap();
+        assert!(s.openrouter_key.is_empty());
         assert_eq!((s.key.as_str(), s.region.as_str()), ("az", "we"));
         assert!(s.elevenlabs_key.is_empty() && s.openai_key.is_empty() && s.gemini_key.is_empty());
 
@@ -2106,7 +2124,24 @@ mod tests {
         assert_eq!(s.gemini_key, "gm");
         assert!(s.elevenlabs_key.is_empty() && s.key.is_empty());
 
+        az.dienst = "openrouter_eleven_flash".into();
+        az.openrouter_voices
+            .insert("elevenlabs".into(), "lily".into());
+        let s = super::azure_share_aus(&az).unwrap();
+        assert_eq!(s.openrouter_key, "or");
+        assert_eq!(
+            s.openrouter_voices.get("elevenlabs").map(String::as_str),
+            Some("lily")
+        );
+        assert!(s.elevenlabs_key.is_empty() && s.gemini_key.is_empty() && s.key.is_empty());
+        // Unbekannte Familien und ungültige Stimmen reisen nicht mit.
+        az.openrouter_voices.insert("fremd".into(), "x".into());
+        az.openrouter_voices.insert("google".into(), "\"} x".into());
+        let s = super::azure_share_aus(&az).unwrap();
+        assert_eq!(s.openrouter_voices.len(), 1);
+
         // Gewählt, aber ohne Schlüssel → gar keine Share.
+        az.dienst = "gemini_38_lite".into();
         az.gemini_key.clear();
         assert!(super::azure_share_aus(&az).is_none());
     }

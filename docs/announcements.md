@@ -1147,6 +1147,52 @@ an (eigene Cache-Einträge, nie mit MP3 vermischt). Schalter
 `azure_tts.teile`, in der Share `AzureTtsShare.teile` (serde-Default aus).
 Messwerkzeug: `ELEVENLABS_TEST_KEY=… cargo test --lib elevenlabs_teile_echt -- --ignored`.
 
+## Sprachdienste über OpenRouter (seit v0.9.477)
+
+Zusätzlich zu den direkten Zugängen lassen sich mehrere Modelle mit **einem**
+OpenRouter-Schlüssel nutzen. Damit kann man Antwortzeit und Kosten gegen den
+direkten Zugang vergleichen und weitere Stimmen anhören, ohne ein weiteres
+Konto anzulegen. Die bisherigen Dienste und Schlüssel bleiben unverändert.
+Spec: [features/ansage-openrouter.md](features/ansage-openrouter.md).
+
+**Bedienung:** Seite **Ansagen** → Auswahl **Sprachdienst** → ein Eintrag mit
+„OpenRouter:" davor, dann das Feld **OpenRouter-Schlüssel** (`sk-or-…`)
+ausfüllen und speichern. Zur Auswahl stehen ElevenLabs v2, v3, v4 und
+Flash v2.5, Gemini 3.8 Flash und Flash-Lite sowie **Microsoft MAI-Voice 2.1**
+mit deutschen Stimmen.
+<!-- pruef: "OpenRouter-Schlüssel" in src/components/AnnounceSettings.tsx -->
+<!-- pruef: "OpenRouter: Microsoft MAI-Voice 2.1" in src/io/sprachdienst.mjs -->
+
+- **Stimme:** Die Stimme gilt je Modell-Familie. Voreingestellt sind
+  ElevenLabs „sarah", Gemini „Kore" und MAI-Voice „Mia (deutsch)". Wer
+  zwischen ElevenLabs und Gemini wechselt, behält für beide die gewählte
+  Stimme.
+  <!-- pruef: "de-DE-Mia:MAI-Voice-2.1" in src-tauri/src/config.rs -->
+- **Vergleichen:** **Dienste prüfen** probiert jedes OpenRouter-Modell einzeln
+  und zeigt die Antwortzeit. Neben dem direkten Dienst gelesen, ergibt das den
+  Latenzvergleich. Die Frist bis zur Ersatzstimme beträgt bei OpenRouter für
+  alle Modelle 10 s, wie bei Gemini.
+- **Kosten:** Der Zeichenzähler führt die OpenRouter-Modelle als eigene
+  Dienste. Die tatsächlichen Gebühren stehen gesammelt im OpenRouter-Konto
+  unter Activity. Laut OpenRouter kommt kein Aufschlag auf den Anbieterpreis
+  dazu. Für den Schlüssel ein **Ausgabenlimit** setzen.
+- **Datenschutz:** Die Spielernamen gehen an OpenRouter (USA) und von dort an
+  den Anbieter des Modells. Die App verlangt bei jeder Anfrage, dass nur
+  Anbieter zum Zug kommen, die Eingaben weder speichern noch auswerten
+  (`data_collection: deny`).
+- **Ferne Hallen** erben den OpenRouter-Zugang wie die übrigen Dienste, aber
+  nur, wenn ein OpenRouter-Dienst gewählt ist. Slave und Relay müssen dafür
+  mindestens v0.9.477 haben, sonst spricht der Slave mit seiner Ersatzstimme.
+- **Nur verfügbare Modelle:** Beim Öffnen der Seite fragt die App bei
+  OpenRouter nach, welche Sprachmodelle es gerade gibt. Ein Eintrag, den
+  OpenRouter nicht mehr anbietet, ist ausgegraut und trägt den Zusatz
+  „(derzeit nicht verfügbar)". Ohne Internet bleibt alles wählbar.
+  <!-- pruef: "derzeit nicht verfügbar" in src/components/AnnounceSettings.tsx -->
+- **Gemessen am 30.11.2026:** Alle sieben Modelle funktionieren. Die
+  Antwortzeit je Ansage liegt zwischen 0,2 s (ElevenLabs Flash) und etwa 3 s
+  (Gemini 3.8 Flash). Vor dem Turnier trotzdem einmal **Dienste prüfen** und
+  eine Test-Ansage abspielen.
+
 ## Schiedsrichter und Aufschlagrichter
 
 Läuft das Turnier mit Schiedsrichtern (Spec

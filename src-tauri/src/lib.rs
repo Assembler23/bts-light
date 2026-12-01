@@ -15,6 +15,7 @@ pub mod kopflos_dienst;
 pub mod log_upload;
 pub mod offline_stimme;
 pub mod openai_tts;
+pub mod openrouter_tts;
 pub mod print;
 pub mod quelle;
 pub mod rueckweg;
@@ -145,6 +146,7 @@ pub fn run() {
             commands::punktspiel_begegnungen,
             commands::azure_tts_speak,
             commands::tts_dienste_pruefen,
+            commands::openrouter_modelle,
             commands::tts_verbrauch,
             commands::ansage_offene_quellen,
             commands::ansage_vertonen,

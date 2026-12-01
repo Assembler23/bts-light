@@ -463,6 +463,14 @@ gilt nur für Installationen, die schon vor v0.9.6 im Einsatz waren.
   offene Paarung, Vorabzettel) und die **BTP-Messung**, ob BTP `Official1ID` an
   einem Spiel ohne Feld übernimmt (mit `CourtID 0` bzw. ohne CourtID-Element).
 
+- **Sprachdienste über OpenRouter** — Spec:
+  [features/ansage-openrouter.md](features/ansage-openrouter.md) (30.11.2026) —
+  **umgesetzt v0.9.477, Review und Freigabe durch Tilo offen**. Ein Schlüssel für
+  ElevenLabs, Gemini und MAI-Voice. Nur verfügbare Modelle sind wählbar.
+  Gemessen am 30.11.2026: Alle sieben funktionieren, Antwortzeit 0,2–3,2 s,
+  PCM mit 24 kHz bestätigt. Offen: Messung in der Halle (Latenz gegen den
+  direkten Zugang, Kosten je Turniertag), eigene ElevenLabs-Stimmen-IDs. **Trigger:** nächstes Turnier mit OpenRouter-Dienst.
+
 - **Weitere Sprachdienste der Ansage (ElevenLabs, OpenAI, Gemini)** — Spec:
   [features/ansage-elevenlabs.md](features/ansage-elevenlabs.md) (freigegeben
   02.11.2026, erweitert 03.11.2026) — **umgesetzt v0.9.336, Hörtest beim

@@ -937,6 +937,14 @@ pub struct AzureTtsConfig {
     pub gemini_key: String,
     /// Gemini-Stimme, z. B. „Kore".
     pub gemini_voice: String,
+    /// API-Schlüssel von OpenRouter (Secret, Spec `ansage-openrouter`): ein
+    /// Zugang für mehrere Modelle, zusätzlich zu den direkten Schlüsseln.
+    pub openrouter_key: String,
+    /// Stimme je Modell-Familie über OpenRouter (`elevenlabs` | `google` |
+    /// `microsoft` → Stimmenname). Fehlt eine Familie oder ist sie leer, gilt
+    /// [`openrouter_standard_stimme`]. Je Familie, weil die Stimmen der
+    /// Anbieter nicht untereinander passen („sarah" gibt es nur bei ElevenLabs).
+    pub openrouter_voices: std::collections::BTreeMap<String, String>,
     /// Ansage in Teilen vertonen und je Teil cachen (Spec `ansage-in-teilen`,
     /// spart Zeichen). Standard aus.
     pub teile: bool,
@@ -950,6 +958,24 @@ pub const OPENAI_STANDARD_STIMME: &str = "coral";
 /// Voreingestellte Gemini-Stimme.
 pub const GEMINI_STANDARD_STIMME: &str = "Kore";
 
+/// Modell-Familie eines OpenRouter-Modells: der Teil vor dem `/`
+/// (`elevenlabs/eleven-v3` → `elevenlabs`). Schlüssel von
+/// `AzureTtsConfig.openrouter_voices`.
+pub fn openrouter_familie(modell: &str) -> &str {
+    modell.split('/').next().unwrap_or("")
+}
+
+/// Voreingestellte Stimme je OpenRouter-Familie (Stimmenlisten laut
+/// OpenRouter-Modellseiten, Stand 30.11.2026).
+pub fn openrouter_standard_stimme(familie: &str) -> &'static str {
+    match familie {
+        "elevenlabs" => "sarah",
+        "google" => GEMINI_STANDARD_STIMME,
+        "microsoft" => "de-DE-Mia:MAI-Voice-2.1",
+        _ => "",
+    }
+}
+
 /// Welcher Anbieter hinter einem `dienst`-Wert steht, mit Modell-ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DienstArt {
@@ -957,6 +983,9 @@ pub enum DienstArt {
     ElevenLabs(&'static str),
     OpenAi(&'static str),
     Gemini(&'static str),
+    /// Über OpenRouter (Spec `ansage-openrouter`); Modell-ID wie bei
+    /// OpenRouter, z. B. `elevenlabs/eleven-v3`.
+    OpenRouter(&'static str),
 }
 
 /// Alle wählbaren `dienst`-Werte in Anzeige-Reihenfolge (für „Dienste prüfen").
@@ -969,6 +998,13 @@ pub const DIENSTE: &[&str] = &[
     "openai",
     "gemini_38_flash",
     "gemini_38_lite",
+    "openrouter_eleven_v2",
+    "openrouter_eleven_v3",
+    "openrouter_eleven_v4",
+    "openrouter_eleven_flash",
+    "openrouter_gemini_38_flash",
+    "openrouter_gemini_38_lite",
+    "openrouter_mai_voice",
 ];
 
 /// `dienst`-Wert → Anbieter + Modell. Unbekannt (oder leer) = Azure. Die Liste
@@ -993,6 +1029,13 @@ pub fn dienst_art(dienst: &str) -> DienstArt {
         "openai" => DienstArt::OpenAi("gpt-4o-mini-tts"),
         "gemini_38_flash" => DienstArt::Gemini("gemini-3.8-flash-tts"),
         "gemini_38_lite" => DienstArt::Gemini("gemini-3.8-flash-lite-tts"),
+        "openrouter_eleven_v2" => DienstArt::OpenRouter("elevenlabs/eleven-multilingual-v2"),
+        "openrouter_eleven_v3" => DienstArt::OpenRouter("elevenlabs/eleven-v3"),
+        "openrouter_eleven_v4" => DienstArt::OpenRouter("elevenlabs/eleven-v4"),
+        "openrouter_eleven_flash" => DienstArt::OpenRouter("elevenlabs/eleven-flash-v2.5"),
+        "openrouter_gemini_38_flash" => DienstArt::OpenRouter("google/gemini-3.8-flash-tts"),
+        "openrouter_gemini_38_lite" => DienstArt::OpenRouter("google/gemini-3.8-flash-lite-tts"),
+        "openrouter_mai_voice" => DienstArt::OpenRouter("microsoft/mai-voice-2.1"),
         _ => DienstArt::Azure,
     }
 }
@@ -1019,6 +1062,7 @@ impl AzureTtsConfig {
             DienstArt::ElevenLabs(_) => !self.elevenlabs_key.trim().is_empty(),
             DienstArt::OpenAi(_) => !self.openai_key.trim().is_empty(),
             DienstArt::Gemini(_) => !self.gemini_key.trim().is_empty(),
+            DienstArt::OpenRouter(_) => !self.openrouter_key.trim().is_empty(),
         }
     }
 }
@@ -1038,6 +1082,8 @@ impl Default for AzureTtsConfig {
             openai_voice: OPENAI_STANDARD_STIMME.to_string(),
             gemini_key: String::new(),
             gemini_voice: GEMINI_STANDARD_STIMME.to_string(),
+            openrouter_key: String::new(),
+            openrouter_voices: std::collections::BTreeMap::new(),
             teile: false,
         }
     }
@@ -2260,18 +2306,66 @@ mod sprachdienst_tests {
             region: "we".into(),
             ..Default::default()
         };
-        for (dienst, feld) in [("elevenlabs_v3", 0), ("openai", 1), ("gemini_38_flash", 2)] {
+        for (dienst, feld) in [
+            ("elevenlabs_v3", 0),
+            ("openai", 1),
+            ("gemini_38_flash", 2),
+            ("openrouter_eleven_v3", 3),
+        ] {
             az.dienst = dienst.into();
             assert!(!az.vollstaendig(), "{dienst} ohne Schlüssel");
             match feld {
                 0 => az.elevenlabs_key = "x".into(),
                 1 => az.openai_key = "x".into(),
-                _ => az.gemini_key = "x".into(),
+                2 => az.gemini_key = "x".into(),
+                _ => az.openrouter_key = "x".into(),
             }
             assert!(az.vollstaendig(), "{dienst} mit Schlüssel");
         }
         az.dienst = "unbekannt_v9".into();
         assert_eq!(dienst_art(&az.dienst), DienstArt::Azure);
+    }
+
+    /// OpenRouter ist nur eine zusätzliche Option: Ein OpenRouter-Schlüssel
+    /// macht keinen direkten Dienst vollständig und umgekehrt.
+    #[test]
+    fn openrouter_schluessel_ist_getrennt_von_den_direkten() {
+        let mut az = AzureTtsConfig {
+            enabled: true,
+            openrouter_key: "or".into(),
+            dienst: "elevenlabs_v3".into(),
+            ..Default::default()
+        };
+        assert!(!az.vollstaendig());
+        az.dienst = "openrouter_eleven_v3".into();
+        assert!(az.vollstaendig());
+        az.openrouter_key.clear();
+        az.elevenlabs_key = "el".into();
+        assert!(!az.vollstaendig());
+    }
+
+    #[test]
+    fn openrouter_familien_haben_eine_standardstimme() {
+        for d in DIENSTE {
+            if let DienstArt::OpenRouter(m) = dienst_art(d) {
+                let f = openrouter_familie(m);
+                assert!(
+                    !openrouter_standard_stimme(f).is_empty(),
+                    "{d}: Familie {f}"
+                );
+            }
+        }
+        assert_eq!(openrouter_familie("elevenlabs/eleven-v3"), "elevenlabs");
+    }
+
+    /// Eine Config von vor OpenRouter liest sich unverändert.
+    #[test]
+    fn alte_config_ohne_openrouter_felder_bleibt_lesbar() {
+        let az: AzureTtsConfig =
+            serde_json::from_str(r#"{"enabled":true,"dienst":"gemini_38_flash","gemini_key":"g"}"#)
+                .unwrap();
+        assert!(az.openrouter_key.is_empty() && az.openrouter_voices.is_empty());
+        assert!(az.vollstaendig());
     }
 }
 
@@ -3167,6 +3261,11 @@ mod tests {
                 openai_voice: "nova".to_string(),
                 gemini_key: "gm-secret".to_string(),
                 gemini_voice: "Puck".to_string(),
+                openrouter_key: "or-secret".to_string(),
+                openrouter_voices: std::collections::BTreeMap::from([(
+                    "elevenlabs".to_string(),
+                    "george".to_string(),
+                )]),
                 teile: true,
             },
             court_monitor: CourtMonitorConfig {

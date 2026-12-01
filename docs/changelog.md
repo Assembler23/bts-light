@@ -4,6 +4,15 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.477
+
+- **Sprachdienste über OpenRouter** – auf der Seite Ansagen gibt es zusätzlich Einträge mit „OpenRouter:"
+  davor: ElevenLabs v2/v3/v4/Flash, Gemini 3.8 Flash/Flash-Lite und neu Microsoft MAI-Voice 2.1 mit
+  deutschen Stimmen. Alle brauchen nur **einen** OpenRouter-Schlüssel, und die Kosten laufen gesammelt im
+  OpenRouter-Konto auf. „Dienste prüfen" zeigt die Antwortzeit je Modell, zum Vergleich mit dem direkten
+  Zugang. Die bisherigen Dienste und Schlüssel bleiben unverändert. Für ferne Hallen muss der Relay
+  neu ausgerollt werden.
+
 ## v0.9.476
 
 - **Mehrere Punktspiele in einer Halle (Hallenspieltag)** – legt ein Verein in Mein Badhub mehrere Heimspiele

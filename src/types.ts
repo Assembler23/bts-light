@@ -179,6 +179,12 @@ export interface AzureTtsConfig {
   /** Gemini-Schlüssel aus Google AI Studio (Secret) und Stimme (z. B. „Kore"). */
   gemini_key?: string;
   gemini_voice?: string;
+  /** OpenRouter-Schlüssel (Secret, Spec `ansage-openrouter`) — zusätzlich zu
+   *  den direkten Schlüsseln, ein Zugang für mehrere Modelle. */
+  openrouter_key?: string;
+  /** Stimme je OpenRouter-Modell-Familie („elevenlabs“ → „sarah“ …); fehlt
+   *  eine, gilt die Standardstimme der Familie. */
+  openrouter_voices?: Record<string, string>;
   /** Ansage in Teilen vertonen und je Teil cachen (Spec `ansage-in-teilen`,
    *  spart Zeichen); Standard aus. */
   teile?: boolean;

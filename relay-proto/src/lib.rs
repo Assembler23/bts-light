@@ -3541,6 +3541,13 @@ pub struct AzureTtsShare {
     pub gemini_key: String,
     #[serde(default)]
     pub gemini_voice: String,
+    /// OpenRouter-Schlüssel des Masters (Secret, Spec `ansage-openrouter`)
+    /// und Stimme je Modell-Familie. Fehlt bei einem älteren Master/Relay →
+    /// leer; der Slave bleibt dann bei seiner Ersatzstimme.
+    #[serde(default)]
+    pub openrouter_key: String,
+    #[serde(default)]
+    pub openrouter_voices: std::collections::BTreeMap<String, String>,
     /// Ansage in Teilen vertonen (Spec `ansage-in-teilen`); fehlt bei einem
     /// älteren Master → aus.
     #[serde(default)]
@@ -5090,6 +5097,26 @@ mod tests {
         assert!(alt.elevenlabs_key.is_empty() && alt.openai_key.is_empty());
         // Spec `ansage-in-teilen` (Kriterium 7): älterer Master ohne Feld → aus.
         assert!(!alt.teile);
+    }
+
+    #[test]
+    fn tts_share_traegt_openrouter_und_bleibt_alt_lesbar() {
+        // Spec `ansage-openrouter` (O8): Schlüssel und Stimmen je Familie
+        // überstehen den Weg über den Relay …
+        let neu = AzureTtsShare {
+            dienst: "openrouter_eleven_v2".into(),
+            openrouter_key: "or".into(),
+            openrouter_voices: [("elevenlabs".to_string(), "sarah".to_string())]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&neu).unwrap();
+        assert_eq!(serde_json::from_str::<AzureTtsShare>(&json).unwrap(), neu);
+        // … und ein älterer Master/Relay ohne die Felder bleibt lesbar (leer).
+        let alt: AzureTtsShare =
+            serde_json::from_str(r#"{"dienst":"elevenlabs_v2","elevenlabs_key":"e"}"#).unwrap();
+        assert!(alt.openrouter_key.is_empty() && alt.openrouter_voices.is_empty());
     }
 
     #[test]

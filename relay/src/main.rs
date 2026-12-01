@@ -3840,7 +3840,7 @@ async fn monitor_upload_route(
     // Turnier-PC nimmt der Relay keine 20 MiB entgegen.
     {
         let map = broker.namespaces.lock().await;
-        if !map.get(&ns).is_some_and(|n| n.host.is_some()) {
+        if map.get(&ns).is_none_or(|n| n.host.is_none()) {
             return (StatusCode::CONFLICT, "bts-light ist nicht verbunden.");
         }
     }

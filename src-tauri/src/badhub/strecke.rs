@@ -412,7 +412,7 @@ impl Strecke {
             Kanal::Tupdate => self.lage == Lage::Frei && !tset_pause,
             _ => {
                 self.lage == Lage::Frei
-                    && !self.kanal_pausen.get(&kanal).is_some_and(|p| jetzt < p.bis)
+                    && self.kanal_pausen.get(&kanal).is_none_or(|p| jetzt >= p.bis)
             }
         }
     }
@@ -449,7 +449,7 @@ impl Strecke {
     pub fn logo_erlaubt(&self, marke: &str, jetzt: Instant) -> bool {
         self.lage == Lage::Frei
             && self.voriger_tset_ok != Some(false)
-            && !self.logo_sperre_bis.is_some_and(|t| jetzt < t)
+            && self.logo_sperre_bis.is_none_or(|t| jetzt >= t)
             && self.logo_zu_gross.as_deref() != Some(marke)
     }
 

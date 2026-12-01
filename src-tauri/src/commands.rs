@@ -809,6 +809,7 @@ fn identity_bundle(mut cfg: AppConfig) -> AppConfig {
     cfg.azure_tts.elevenlabs_key = String::new();
     cfg.azure_tts.openai_key = String::new();
     cfg.azure_tts.gemini_key = String::new();
+    cfg.azure_tts.openrouter_key = String::new();
     // Turnierleitungs-Geräte wandern NICHT mit (ADR 0012): Sonst bliebe der
     // alte PC über die exportierten Tokens schreibberechtigt, und das Bündel
     // wäre zugleich ein Satz gültiger Zugänge. Die Geräte koppeln sich am
@@ -860,6 +861,9 @@ fn apply_imported_identity(mut imported: AppConfig, current: &AppConfig) -> AppC
     }
     if imported.azure_tts.gemini_key.is_empty() {
         imported.azure_tts.gemini_key = current.azure_tts.gemini_key.clone();
+    }
+    if imported.azure_tts.openrouter_key.is_empty() {
+        imported.azure_tts.openrouter_key = current.azure_tts.openrouter_key.clone();
     }
     // Turnierleitungs-Geräte kommen nie im Bündel (identity_bundle löscht
     // sie) — die am DIESEM PC gekoppelten müssen deshalb erhalten bleiben.
@@ -2078,6 +2082,13 @@ enum TtsZiel {
         voice: String,
         modell: &'static str,
     },
+    /// Über OpenRouter (Spec `ansage-openrouter`); `modell` z. B.
+    /// `elevenlabs/eleven-v3`, `voice` passend zur Modell-Familie.
+    OpenRouter {
+        key: String,
+        voice: String,
+        modell: &'static str,
+    },
 }
 
 impl TtsZiel {
@@ -2130,6 +2141,11 @@ impl TtsZiel {
                 "audio/wav",
                 crate::gemini_tts::vertonen(key, voice, modell, ssml, cache_dir, format).await?,
             ),
+            Self::OpenRouter { key, voice, modell } => (
+                crate::openrouter_tts::mime_fuer(modell, format),
+                crate::openrouter_tts::vertonen(key, voice, modell, ssml, cache_dir, format)
+                    .await?,
+            ),
         };
         Ok(Vertont {
             mime,
@@ -2146,6 +2162,7 @@ impl TtsZiel {
             Self::ElevenLabs { modell, .. } => DienstArt::ElevenLabs(modell),
             Self::OpenAi { modell, .. } => DienstArt::OpenAi(modell),
             Self::Gemini { modell, .. } => DienstArt::Gemini(modell),
+            Self::OpenRouter { modell, .. } => DienstArt::OpenRouter(modell),
         })
     }
 
@@ -2156,7 +2173,8 @@ impl TtsZiel {
             Self::Azure { .. } => "",
             Self::ElevenLabs { voice, .. }
             | Self::OpenAi { voice, .. }
-            | Self::Gemini { voice, .. } => voice,
+            | Self::Gemini { voice, .. }
+            | Self::OpenRouter { voice, .. } => voice,
         };
         crate::azure_tts::cache_name(&format!("{}|{stimme}|{ssml}", self.dienst_wert()))
     }
@@ -2201,6 +2219,10 @@ impl Stimme for TtsZiel {
                 "audio/wav",
                 crate::gemini_tts::aus_cache(voice, modell, ssml, dir)?,
             ),
+            Self::OpenRouter { voice, modell, .. } => (
+                crate::openrouter_tts::mime_fuer(modell, format),
+                crate::openrouter_tts::aus_cache(voice, modell, ssml, dir, format)?,
+            ),
         };
         Some(Vertont {
             mime,
@@ -2219,6 +2241,7 @@ impl Stimme for TtsZiel {
             Self::ElevenLabs { .. } => crate::elevenlabs_tts::HOST.to_string(),
             Self::OpenAi { .. } => crate::openai_tts::HOST.to_string(),
             Self::Gemini { .. } => crate::gemini_tts::HOST.to_string(),
+            Self::OpenRouter { .. } => crate::openrouter_tts::HOST.to_string(),
         }
     }
 
@@ -2228,7 +2251,9 @@ impl Stimme for TtsZiel {
 
     fn harte_frist(&self) -> std::time::Duration {
         match self {
-            Self::Gemini { .. } => crate::tts_netzlage::GEMINI_FRIST,
+            // OpenRouter: ein Umweg mehr, und für Gemini-Modelle gilt dort
+            // dieselbe lange Rechenzeit — lieber messen als abschneiden.
+            Self::Gemini { .. } | Self::OpenRouter { .. } => crate::tts_netzlage::GEMINI_FRIST,
             _ => crate::tts_netzlage::HARTE_FRIST,
         }
     }
@@ -2239,6 +2264,7 @@ impl Stimme for TtsZiel {
             Self::ElevenLabs { .. } => "ElevenLabs",
             Self::OpenAi { .. } => "OpenAI",
             Self::Gemini { .. } => "Gemini",
+            Self::OpenRouter { .. } => "OpenRouter",
         }
     }
 }
@@ -2261,10 +2287,11 @@ fn tts_ziel(
     elevenlabs: (&str, &str),
     openai: (&str, &str),
     gemini: (&str, &str),
+    openrouter: (&str, &std::collections::BTreeMap<String, String>),
 ) -> Option<TtsZiel> {
     use crate::config::{
-        dienst_art, DienstArt, ELEVENLABS_STANDARD_STIMME, GEMINI_STANDARD_STIMME,
-        OPENAI_STANDARD_STIMME,
+        dienst_art, openrouter_familie, openrouter_standard_stimme, DienstArt,
+        ELEVENLABS_STANDARD_STIMME, GEMINI_STANDARD_STIMME, OPENAI_STANDARD_STIMME,
     };
     let da = |k: &str| (!k.trim().is_empty()).then(|| k.trim().to_string());
     match dienst_art(dienst) {
@@ -2290,6 +2317,22 @@ fn tts_ziel(
             voice: stimme_oder(gemini.1, GEMINI_STANDARD_STIMME),
             modell,
         }),
+        DienstArt::OpenRouter(modell) => {
+            let familie = openrouter_familie(modell);
+            // Eine ungültige Stimme (z. B. aus der Share eines Masters) fällt
+            // auf die Voreinstellung der Familie zurück.
+            let gewaehlt = openrouter
+                .1
+                .get(familie)
+                .map(|v| v.trim())
+                .filter(|v| crate::openrouter_tts::stimme_gueltig(v))
+                .unwrap_or("");
+            Some(TtsZiel::OpenRouter {
+                key: da(openrouter.0)?,
+                voice: stimme_oder(gewaehlt, openrouter_standard_stimme(familie)),
+                modell,
+            })
+        }
     }
 }
 
@@ -2304,6 +2347,7 @@ fn tts_ziel_lokal(az: &crate::config::AzureTtsConfig) -> Option<TtsZiel> {
         (&az.elevenlabs_key, &az.elevenlabs_voice),
         (&az.openai_key, &az.openai_voice),
         (&az.gemini_key, &az.gemini_voice),
+        (&az.openrouter_key, &az.openrouter_voices),
     )
 }
 
@@ -2316,6 +2360,7 @@ fn tts_ziel_geerbt(a: &relay_proto::AzureTtsShare) -> Option<TtsZiel> {
         (&a.elevenlabs_key, &a.elevenlabs_voice),
         (&a.openai_key, &a.openai_voice),
         (&a.gemini_key, &a.gemini_voice),
+        (&a.openrouter_key, &a.openrouter_voices),
     )
 }
 
@@ -2417,6 +2462,20 @@ pub async fn tts_dienste_pruefen(app: AppHandle) -> Result<Vec<DienstPruefung>, 
         });
     }
     Ok(out)
+}
+
+/// Sprachmodelle, die OpenRouter gerade anbietet (Spec `ansage-openrouter`,
+/// O10). `None`, wenn die Liste nicht abrufbar ist — dann graut die Auswahl
+/// nichts aus, statt im Offline-Fall alles zu sperren.
+#[tauri::command]
+pub async fn openrouter_modelle() -> Option<Vec<String>> {
+    match crate::openrouter_tts::verfuegbare_modelle().await {
+        Ok(liste) => Some(liste),
+        Err(e) => {
+            tracing::info!("OpenRouter-Modellliste nicht abrufbar: {e}");
+            None
+        }
+    }
 }
 
 /// Attributwert für XML escapen (Stimmenname in der Probe).
@@ -10182,6 +10241,8 @@ mod tests {
                 "key",
                 "openai_key",
                 "openai_voice",
+                "openrouter_key",
+                "openrouter_voices",
                 "region",
                 "teile",
                 "voice"
@@ -10258,11 +10319,13 @@ mod tests {
         cfg.azure_tts.elevenlabs_key = "el-geheim".into();
         cfg.azure_tts.openai_key = "oa-geheim".into();
         cfg.azure_tts.gemini_key = "gm-geheim".into();
+        cfg.azure_tts.openrouter_key = "or-geheim".into();
         cfg.azure_tts.dienst = "elevenlabs_v2".into();
         let bundle = identity_bundle(cfg.clone());
         assert!(bundle.azure_tts.elevenlabs_key.is_empty());
         assert!(bundle.azure_tts.openai_key.is_empty());
         assert!(bundle.azure_tts.gemini_key.is_empty());
+        assert!(bundle.azure_tts.openrouter_key.is_empty());
         assert_eq!(
             bundle.azure_tts.dienst, "elevenlabs_v2",
             "Wahl ist kein Secret"
@@ -10271,6 +10334,7 @@ mod tests {
         assert_eq!(merged.azure_tts.elevenlabs_key, "el-geheim");
         assert_eq!(merged.azure_tts.openai_key, "oa-geheim");
         assert_eq!(merged.azure_tts.gemini_key, "gm-geheim");
+        assert_eq!(merged.azure_tts.openrouter_key, "or-geheim");
     }
 
     #[test]
@@ -11280,6 +11344,53 @@ mod tests {
                 modell: "gemini-3.8-flash-tts",
             })
         );
+        // OpenRouter: Stimme je Familie, sonst die Standardstimme der Familie.
+        let mut az = local_az(true, "", "");
+        az.dienst = "openrouter_gemini_38_lite".into();
+        az.openrouter_key = "or".into();
+        az.openrouter_voices
+            .insert("elevenlabs".into(), "george".into());
+        assert_eq!(
+            effective_tts(&az, None),
+            Some(TtsZiel::OpenRouter {
+                key: "or".into(),
+                voice: "Kore".into(),
+                modell: "google/gemini-3.8-flash-lite-tts",
+            })
+        );
+        az.dienst = "openrouter_eleven_v3".into();
+        assert_eq!(
+            effective_tts(&az, None),
+            Some(TtsZiel::OpenRouter {
+                key: "or".into(),
+                voice: "george".into(),
+                modell: "elevenlabs/eleven-v3",
+            })
+        );
+        // Ungültige Stimme → Voreinstellung der Familie.
+        az.openrouter_voices
+            .insert("elevenlabs".into(), "\"} x".into());
+        assert!(matches!(
+            effective_tts(&az, None),
+            Some(TtsZiel::OpenRouter { voice, .. }) if voice == "sarah"
+        ));
+        // Geerbt vom Master.
+        let mut s = share("", "");
+        s.dienst = "openrouter_mai_voice".into();
+        s.openrouter_key = "or".into();
+        assert_eq!(
+            effective_tts(&local_az(false, "", ""), Some(&s)),
+            Some(TtsZiel::OpenRouter {
+                key: "or".into(),
+                voice: "de-DE-Mia:MAI-Voice-2.1".into(),
+                modell: "microsoft/mai-voice-2.1",
+            })
+        );
+        // OpenRouter gewählt, aber nur direkte Schlüssel → keine Cloud-Stimme.
+        let mut az = local_az(true, "k", "we");
+        az.dienst = "openrouter_eleven_v2".into();
+        az.elevenlabs_key = "el".into();
+        assert_eq!(effective_tts(&az, None), None);
         // Unbekannter Dienst einer neueren Version → Azure statt Absturz.
         let mut az = local_az(true, "k", "we");
         az.dienst = "zukunft_v9".into();

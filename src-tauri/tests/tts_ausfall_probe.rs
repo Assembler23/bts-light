@@ -484,7 +484,10 @@ async fn produktiv(anbieter: Anbieter, region: &str) -> Ausgang {
     let schluessel = UNGUELTIGER_SCHLUESSEL;
     let text = ssml(PROBE_STIMME_AZURE, "Probe.");
     let modell = |dienst: &str| match config::dienst_art(dienst) {
-        DienstArt::ElevenLabs(m) | DienstArt::OpenAi(m) | DienstArt::Gemini(m) => m,
+        DienstArt::ElevenLabs(m)
+        | DienstArt::OpenAi(m)
+        | DienstArt::Gemini(m)
+        | DienstArt::OpenRouter(m) => m,
         DienstArt::Azure => "",
     };
     let erg = match anbieter {
@@ -574,6 +577,25 @@ async fn echt_vertonen(az: &config::AzureTtsConfig) -> Ausgang {
         )
         .await
         .map(|_| ()),
+        DienstArt::OpenRouter(modell) => {
+            let familie = config::openrouter_familie(modell);
+            bts_light_lib::openrouter_tts::vertonen(
+                az.openrouter_key.trim(),
+                stimme_oder(
+                    az.openrouter_voices
+                        .get(familie)
+                        .map(String::as_str)
+                        .unwrap_or(""),
+                    config::openrouter_standard_stimme(familie),
+                ),
+                modell,
+                &ssml("x", ECHT_SATZ),
+                None,
+                Format::Mp3,
+            )
+            .await
+            .map(|_| ())
+        }
     };
     dienst_ausgang(erg)
 }
