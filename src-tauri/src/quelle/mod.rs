@@ -142,6 +142,36 @@ pub fn starten(config: &AppConfig, daten: Option<&std::path::Path>) -> QuellenSt
     }
 }
 
+/// Feld sperren oder freigeben (TL-Web `LockCourt`, Setup). Bei Quelle
+/// badhub wird daraus der Kernbefehl `feld_sperren` (Kern 0.27.0, badhub
+/// ADR-0105) — `Some` mit dem Ergebnis. Bei BTP und Punktspiel `None`: dort
+/// bleibt es bei der lokalen Sperrliste, unverändert.
+pub fn feld_sperren(
+    config: &AppConfig,
+    court_id: i64,
+    gesperrt: bool,
+) -> Option<Result<(), String>> {
+    match config.quelle {
+        QuelleArt::Badhub => Some(badhub_weiche(config, || {
+            badhub::feld_sperren(court_id, gesperrt)
+        })),
+        QuelleArt::Btp | QuelleArt::Punktspiel => None,
+    }
+}
+
+/// Bei Quelle badhub: die Sperren des Kerns zum jetzigen Zeitpunkt (von Hand
+/// und geplant, `turnierkern::feld_gesperrt`) in die Laufzeit-Sperrliste des
+/// Tablets übernehmen — daraus lesen Feldansicht, TL-Plan und Auto-Vergabe.
+/// BTP und Punktspiel: nichts (lokale Sperrliste wie bisher).
+pub fn sperren_abgleichen(config: &AppConfig, tablet: &TabletState) {
+    if config.quelle != QuelleArt::Badhub || config.slave_mode {
+        return;
+    }
+    if let Some(liste) = badhub::gesperrte_felder_jetzt() {
+        tablet.set_kern_sperren(liste);
+    }
+}
+
 /// Nach jedem Zyklus der Sync-Schleife, wenn der neue Stand gesetzt ist. Nur
 /// das Punktspiel tut hier etwas (laufenden Punktestand und Punktverlauf an badhub melden, in
 /// einer eigenen Aufgabe — der Zyklus wartet nicht); bei BTP und

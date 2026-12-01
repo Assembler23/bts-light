@@ -50,9 +50,13 @@ struct FeldInfo {
     kern: String,
 }
 
-/// Hallen und Felder aus dem Paket (Rückfall: Feldzahl aus dem Kern-Rahmen,
-/// benannt wie badhub `Spielansicht::felder`).
+/// Hallen und Felder aus dem Paket (Rückfall: Hallen und Feldnamen aus dem
+/// Kern-Rahmen). Die Schreibweise im Kern (`spiel_aufrufen`, `feld_sperren`)
+/// gibt seit Kern 0.27.0 der Rahmen selbst vor (`ZeitplanRahmen::feldnamen`,
+/// eigene Feldnamen und Hallennamen); ohne Rahmen gilt die alte Ableitung
+/// „<Halle> n“ aus dem Paket.
 fn felder(paket: &Paket, stand: &TurnierStand) -> (Vec<BtpLocation>, Vec<FeldInfo>) {
+    let rahmen = stand.planung.rahmen.as_ref();
     let mut hallen: Vec<(String, String, Vec<String>)> = paket
         .rahmen
         .hallen
@@ -67,13 +71,18 @@ fn felder(paket: &Paket, stand: &TurnierStand) -> (Vec<BtpLocation>, Vec<FeldInf
         })
         .collect();
     if hallen.is_empty() {
-        if let Some(r) = stand.planung.rahmen.as_ref() {
+        if let Some(r) = rahmen {
+            let namen = r.feldnamen();
             hallen = r
                 .hallen
                 .iter()
-                .map(|h| {
-                    let felder = (1..=h.felder.min(100)).map(|i| i.to_string()).collect();
-                    (h.id.clone(), h.id.clone(), felder)
+                .enumerate()
+                .map(|(hi, h)| {
+                    (
+                        h.id.clone(),
+                        r.hallen_name(hi).to_string(),
+                        namen.get(hi).cloned().unwrap_or_default(),
+                    )
                 })
                 .collect();
         }
@@ -87,14 +96,34 @@ fn felder(paket: &Paket, stand: &TurnierStand) -> (Vec<BtpLocation>, Vec<FeldInf
             id: location_id,
             name: name.clone(),
         });
+        // Kern-Rahmen dieser Halle: Feldnamen und das abgeleitete Präfix
+        // („<Hallenname, 16 Zeichen> “), das in der Anzeige wegfällt.
+        let kern_halle = rahmen.and_then(|r| {
+            let i = r.hallen.iter().position(|h| h.id == *id)?;
+            let praefix = format!(
+                "{} ",
+                r.hallen_name(i).trim().chars().take(16).collect::<String>()
+            );
+            Some((praefix, r.feldnamen().get(i).cloned().unwrap_or_default()))
+        });
         let praefix = format!("{id} ");
         for (fi, feld) in felder.iter().enumerate() {
-            // Steht die Halle schon im Feldnamen („H1 3“), ist das die
-            // Kern-Schreibweise; angezeigt wird nur die Nummer.
-            let (kern, anzeige) = match feld.strip_prefix(&praefix) {
-                Some(rest) if mehrere => (feld.clone(), rest.to_string()),
-                _ if mehrere => (format!("{praefix}{feld}"), feld.clone()),
-                _ => (feld.clone(), feld.clone()),
+            let (kern, anzeige) = match &kern_halle {
+                Some((kp, namen)) if fi < namen.len() => {
+                    let k = namen[fi].clone();
+                    let a = match k.strip_prefix(kp.as_str()) {
+                        Some(rest) if mehrere => rest.to_string(),
+                        _ => k.clone(),
+                    };
+                    (k, a)
+                }
+                // Steht die Halle schon im Feldnamen („H1 3“), ist das die
+                // Kern-Schreibweise; angezeigt wird nur die Nummer.
+                _ => match feld.strip_prefix(&praefix) {
+                    Some(rest) if mehrere => (feld.clone(), rest.to_string()),
+                    _ if mehrere => (format!("{praefix}{feld}"), feld.clone()),
+                    _ => (feld.clone(), feld.clone()),
+                },
             };
             infos.push(FeldInfo {
                 id: infos.len() as i64 + 1,
@@ -106,6 +135,40 @@ fn felder(paket: &Paket, stand: &TurnierStand) -> (Vec<BtpLocation>, Vec<FeldInf
         }
     }
     (locations, infos)
+}
+
+/// Felder, die zum Zeitpunkt `jetzt` gesperrt sind (Kern-Regel
+/// `feld_gesperrt`: von Hand oder geplante Sperre des Rahmens), mit einem
+/// Hinweis für die Turnierleitung („Siegerehrung bis 13:00“).
+pub fn gesperrte_felder(paket: &Paket, stand: &TurnierStand, jetzt: &str) -> Vec<(i64, String)> {
+    let (_, infos) = felder(paket, stand);
+    infos
+        .iter()
+        .filter_map(|f| {
+            turnierkern::feld_gesperrt(stand, &f.kern, jetzt).map(|g| (f.id, sperr_hinweis(&g)))
+        })
+        .collect()
+}
+
+/// Hinweis zu einer Sperre: „von Hand gesperrt“ oder „<Grund> bis HH:MM“.
+fn sperr_hinweis(g: &turnierkern::GesperrtesFeld) -> String {
+    if g.von_hand {
+        return "von Hand gesperrt".to_string();
+    }
+    let bis = g
+        .bis
+        .as_deref()
+        .and_then(|b| b.get(11..16))
+        .map(|u| format!("bis {u}"));
+    match (
+        g.grund.as_deref().map(str::trim).filter(|t| !t.is_empty()),
+        bis,
+    ) {
+        (Some(gr), Some(b)) => format!("{gr} {b}"),
+        (Some(gr), None) => gr.to_string(),
+        (None, Some(b)) => format!("geplant gesperrt {b}"),
+        (None, None) => "geplant gesperrt".to_string(),
+    }
 }
 
 /// Rückweg der Feld-ID (Paket L3): die Schreibweise des Felds im Kern, wie

@@ -4,6 +4,19 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.480
+
+- **Turnierkern 0.27.0** – gleiche Version wie badhub. Neu im Kern: Feldnamen und Hallennamen, geplante
+  Feldsperren, Zeitfenster und Hallen je Konkurrenz, Wegezeit zwischen Orten, Abwesenheiten, Schieben mit
+  Nachrücken und Zusammenschieben im Zeitplan (badhub ADR-0105).
+- **Feld sperren bei badhub-Turnieren** – „Feld sperren“ in der Turnierleitung (und im Setup) wird bei einem
+  badhub-Turnier zum Kernbefehl `feld_sperren` und steht damit im Protokoll: badhub sieht die Sperre, sie
+  übersteht Neustart und Standby-Übernahme. Im Zeitplan geplante Sperren (z. B. „Siegerehrung“) werden zur
+  Zeit automatisch aktiv und danach wieder frei; die Automatik lässt solche Felder aus, das Feld zeigt
+  „gesperrt · Siegerehrung bis 13:00“. Freigeben während einer geplanten Sperre hebt sie bis zu ihrem Ende auf.
+- **Eigene Feldnamen** – benennt badhub Felder („Center Court“) oder Hallen um, erscheinen diese Namen auch hier.
+- **BTP-Turniere** bleiben unverändert (lokale Sperrliste wie bisher).
+
 ## v0.9.479
 
 - **Turnierkern 0.26.0** – gleiche Version wie badhub. Neu ist dort das Unentschieden beim Spiel nach Zeit

@@ -3071,7 +3071,7 @@ function hideToast() { $("toast").className = "toast"; }
 function targetProblem(court) {
   if (!picked) return null;
   if (picked.fromCourtId === court.court_id) return "Das Spiel steht schon auf diesem Feld.";
-  if (court.locked) return "Dieses Feld ist gesperrt.";
+  if (court.locked) return court.lock_info ? `Dieses Feld ist gesperrt (${court.lock_info}).` : "Dieses Feld ist gesperrt.";
   if (court.clearing) return "Dieses Feld wird noch geräumt — BTP hat es noch nicht freigegeben.";
   if (court.match_id) return "Auf diesem Feld läuft ein Spiel.";
   // Die andere Halle ist seit dem 11.08.2026 KEIN Blocker mehr: Manchmal
@@ -4429,7 +4429,10 @@ function courtCard(c, cellStyle) {
   // Verletzung und TL-Ruf (sofort handeln). Pause/kein Tablet bleiben
   // Warnung (im Blick behalten, kein sofortiger Handlungsdruck).
   const badges = [];
-  if (c.locked) badges.push('<span class="badge badge-alarm">gesperrt</span>');
+  // badhub-Turnier (Kern 0.27.0): Grund und Ende der Sperre am Badge
+  if (c.locked) badges.push(c.lock_info
+    ? '<span class="badge badge-alarm" title="' + esc(c.lock_info) + '">gesperrt · ' + esc(c.lock_info) + '</span>'
+    : '<span class="badge badge-alarm">gesperrt</span>');
   if (c.injury) badges.push('<span class="badge badge-alarm">Verletzung</span>');
   if (c.official_call) badges.push('<span class="badge badge-alarm">TL gerufen</span>');
   // „Fertig, aber kein Ergebnis" (Spec `tl-warnung-fertiges-spiel`): dieselbe

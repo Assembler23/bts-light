@@ -6440,6 +6440,19 @@ pub fn set_court_locked(
     court_id: i64,
     locked: bool,
 ) -> Result<(), String> {
+    // badhub-Turnier: Kernbefehl `feld_sperren` statt Config (Kern 0.27.0).
+    let config = state
+        .config
+        .lock()
+        .expect("Config-Mutex nicht vergiftet")
+        .clone();
+    if let Some(r) = crate::quelle::feld_sperren(&config, court_id, locked) {
+        r?;
+        if let Some(liste) = crate::quelle::badhub::gesperrte_felder_jetzt() {
+            state.tablet.set_kern_sperren(liste);
+        }
+        return Ok(());
+    }
     state.tablet.set_court_locked(court_id, locked);
     // Über den geschützten Zyklus (`mutate_config`), nicht mit einem eigenen
     // Klon-und-später-schreiben: Seit die Sperre auch aus der

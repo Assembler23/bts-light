@@ -258,6 +258,10 @@ pub struct CourtOverview {
     /// Feld vom Operator gesperrt (bts-light-seitig): wird nicht automatisch
     /// belegt und im UI rot markiert. BTP kennt keinen Sperr-Zustand.
     pub locked: bool,
+    /// Hinweis zur Sperre eines badhub-Turniers (Kern 0.27.0): „Siegerehrung
+    /// bis 13:00“ bzw. „von Hand gesperrt“. Bei BTP immer `None`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock_info: Option<String>,
     /// Zeitpunkt (Unix-ms) des 1. Aufrufs = seit wann das Spiel auf dem Feld
     /// steht. `None`, wenn kein Spiel auf dem Feld ist. Grundlage des
     /// Aufruf-Timers (hochzählende Uhr + 2./3. Aufruf).
@@ -652,6 +656,9 @@ pub struct TabletState {
     /// BTP vergibt CourtIDs je Turnier neu; eine Sperre vom Vortag träfe
     /// sonst ein beliebiges anderes Feld. Leer = noch kein Turnier gesehen.
     locked_courts_tournament: RwLock<String>,
+    /// Hinweise zu den Sperren eines badhub-Turniers (CourtID → Text), aus dem
+    /// Kern je Takt gesetzt ([`Self::set_kern_sperren`]). Bei BTP leer.
+    sperr_hinweise: RwLock<HashMap<i64, String>>,
     /// CourtID → (Match-ID, Zeitpunkt des 1. Aufrufs in Unix-ms), seit wann
     /// das aktuelle Spiel auf dem Feld steht. Grundlage des Aufruf-Timers; vom
     /// Sync-Loop je Poll abgeglichen.
@@ -2768,6 +2775,20 @@ impl TabletState {
     /// Turnier, an das die Sperrliste gebunden ist (leer = noch keins).
     pub fn locked_courts_tournament(&self) -> String {
         self.locked_courts_tournament.read().unwrap().clone()
+    }
+
+    /// Sperren eines badhub-Turniers aus dem Kern (Kern 0.27.0, `feld_gesperrt`):
+    /// ersetzt die Laufzeit-Sperrliste, aus der Feldansicht, TL-Plan und
+    /// Auto-Vergabe lesen, samt Hinweis je Feld. Nur Quelle badhub; die Config
+    /// bleibt unberührt (das Protokoll des Kerns ist die Ablage).
+    pub fn set_kern_sperren(&self, sperren: Vec<(i64, String)>) {
+        *self.locked_courts.write().unwrap() = sperren.iter().map(|(c, _)| *c).collect();
+        *self.sperr_hinweise.write().unwrap() = sperren.into_iter().collect();
+    }
+
+    /// Hinweis zur Sperre eines Felds (nur badhub-Turniere).
+    pub fn sperr_hinweis(&self, court_id: i64) -> Option<String> {
+        self.sperr_hinweise.read().unwrap().get(&court_id).cloned()
     }
 
     pub fn set_court_locked(&self, court_id: i64, locked: bool) {
@@ -5463,6 +5484,7 @@ impl TabletState {
                     // reine pro-Feld-Hinweis wird nicht angesagt.
                     scorekeeper_assigned: assigned_sk.is_some(),
                     locked: self.locked_courts.read().unwrap().contains(&court.id),
+                    lock_info: self.sperr_hinweise.read().unwrap().get(&court.id).cloned(),
                     on_court_since_ms: m.and_then(|mm| self.on_court_since_ms(court.id, mm.id)),
                     best_of: m.map(|mm| mm.scoring.best_of).unwrap_or(0),
                     target_score: m.map(|mm| mm.scoring.target_score).unwrap_or(0),

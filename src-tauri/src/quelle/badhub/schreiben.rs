@@ -59,6 +59,32 @@ fn spiel_von(paket: &Paket, match_id: i64) -> Result<(String, u32), String> {
         .ok_or_else(|| format!("Spiel {match_id} gehört zu keiner Konkurrenz dieses Turniers."))
 }
 
+/// Feldsperre aus der Halle (TL-Web `LockCourt`, Kern 0.27.0): `feld_sperren` mit dem Kern-Namen des Felds und
+/// dem **Zielzustand**. `None`, wenn sich nichts ändern würde (wirksam und von Hand schon so) — eine Wiederholung
+/// lässt das Protokoll nicht wachsen. Eine laufende geplante Sperre mit „sperren“ wird so zur Sperre von Hand
+/// (bleibt nach ihrem Ende bestehen); „freigeben“ hebt sie bis zu ihrem Ende auf (Regel `feld_gesperrt` im Kern).
+pub fn feld_sperren(
+    stand: &TurnierStand,
+    paket: &Paket,
+    court_id: i64,
+    gesperrt: bool,
+    jetzt: &str,
+) -> Result<Option<Entwurf>, String> {
+    let feld = feld_kern_name(paket, stand, court_id)
+        .ok_or_else(|| format!("Feld {court_id} ist in diesem Turnier unbekannt."))?;
+    let wirksam = turnierkern::feld_gesperrt(stand, &feld, jetzt).is_some();
+    let von_hand = stand.feldsperren.get(&feld).is_some_and(|h| h.gesperrt);
+    if wirksam == gesperrt && von_hand == gesperrt {
+        return Ok(None);
+    }
+    Ok(Some(TurnierBefehl::FeldSperren {
+        id: String::new(),
+        feld,
+        gesperrt,
+        jetzt: jetzt.to_string(),
+    }))
+}
+
 /// Feldvergabe: Court mit Spiel → `spiel_aufrufen`, Court ohne Spiel →
 /// `aufruf_zuruecknehmen` für das dort aufgerufene Spiel (sofern es nicht im
 /// selben Auftrag auf ein anderes Feld wandert — Umhängen). Erst die
@@ -269,6 +295,17 @@ pub fn mit_id(befehl: TurnierBefehl, neu: String) -> TurnierBefehl {
             konkurrenz,
             spiel,
         },
+        B::FeldSperren {
+            feld,
+            gesperrt,
+            jetzt,
+            ..
+        } => B::FeldSperren {
+            id: neu,
+            feld,
+            gesperrt,
+            jetzt,
+        },
         B::ErgebnisMelden {
             konkurrenz,
             spiel,
@@ -352,7 +389,7 @@ pub const ERLAUBTE_ARTEN: [&str; 11] = [
 /// nichts gesperrt — Meldungen, Personen, Zeitplan, Zählweise, Setzliste,
 /// Auslosung, Konkurrenzen. Die Halle prüft jeden Befehl im Kern wie eine
 /// eigene Eingabe. Nicht dabei: `eroeffnen` und `absagen`.
-pub const ERLAUBTE_ARTEN_BADHUB: [&str; 43] = [
+pub const ERLAUBTE_ARTEN_BADHUB: [&str; 46] = [
     "melden",
     "zurueckziehen",
     "status_setzen",
@@ -400,6 +437,10 @@ pub const ERLAUBTE_ARTEN_BADHUB: [&str; 43] = [
     "timer_beenden",
     // Schleifchenturnier (Kern 0.25.0)
     "teilnahme_setzen",
+    // Schieben mit Nachrücken, Zusammenschieben, Feld sperren (Kern 0.27.0, badhub ADR-0105)
+    "zeit_schieben",
+    "zeiten_zusammenschieben",
+    "feld_sperren",
 ];
 
 /// Darf badhub diesen Befehl übers Relay schicken?
@@ -419,7 +460,12 @@ pub const BEFEHL_MAX_BYTES_MERKMALE: usize = 96 * 1024;
 pub const ANTWORT_POSTEN_MAX_BYTES: usize = 256 * 1024;
 
 /// Befehle, deren `jetzt` dieser PC setzt (ADR-0084: die Zeit der Halle).
-pub const ARTEN_MIT_JETZT: [&str; 3] = ["spiel_aufrufen", "ergebnis_melden", "rueckzug"];
+pub const ARTEN_MIT_JETZT: [&str; 4] = [
+    "spiel_aufrufen",
+    "ergebnis_melden",
+    "rueckzug",
+    "feld_sperren",
+];
 
 /// Höchstgröße eines Kernbefehls aus badhub (serialisiert, Security-Review L3).
 pub const BEFEHL_MAX_BYTES: usize = 4096;

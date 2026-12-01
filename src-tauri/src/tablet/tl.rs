@@ -2384,6 +2384,25 @@ fn execute_lock_court_action(
     };
     let (court_id, locked) = (*court_id, *locked);
 
+    // Bei einem badhub-Turnier ist die Sperre ein Kernbefehl (`feld_sperren`,
+    // Kern 0.27.0): kein Config-Schreiben, die Laufzeit-Liste setzt der
+    // nächste Takt aus dem Kern. BTP-Turniere laufen unverändert weiter unten.
+    let config = ctx.app_config();
+    if snap.court_infos.iter().any(|c| c.id == court_id) {
+        if let Some(r) = crate::quelle::feld_sperren(&config, court_id, locked) {
+            return Some(match r {
+                Ok(()) => {
+                    if let Some(liste) = crate::quelle::badhub::gesperrte_felder_jetzt() {
+                        ctx.tablet.set_kern_sperren(liste);
+                    }
+                    ctx.tablet.bump_overview_rev();
+                    TlResponse::ok(0)
+                }
+                Err(e) => crate::quelle::schreib_ablehnung(&config, &e),
+            });
+        }
+    }
+
     // E6: Nur Felder, die dieses Turnier kennt. Ohne diese Prüfung nähme der
     // Host jede Zahl an; die Sperrliste wüchse mit Einträgen, die in keiner
     // Oberfläche auftauchen — und die dort deshalb auch niemand wieder
@@ -3754,6 +3773,10 @@ pub struct TlCourt {
     pub scorekeeper: Vec<String>,
     pub scorekeeper_assigned: bool,
     pub locked: bool,
+    /// Hinweis zur Sperre eines badhub-Turniers („Siegerehrung bis 13:00“,
+    /// „von Hand gesperrt“; Kern 0.27.0). Fehlt bei BTP-Turnieren.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_info: Option<String>,
     /// Ein **beendetes** Spiel hält dieses Feld noch, weil BTP es nicht
     /// abgeräumt hat. `match_id` ist dann 0 (es läuft ja nichts mehr), das
     /// Feld ist aber trotzdem nicht belegbar. Ohne diese Angabe zeigte die
@@ -6074,6 +6097,7 @@ fn court_view(
         scorekeeper: c.scorekeeper,
         scorekeeper_assigned: c.scorekeeper_assigned,
         locked: c.locked,
+        lock_info: c.lock_info,
         on_court_since_ms: c.on_court_since_ms,
         // Wird — falls die Prognose an ist — beim Simulation-Bau gefüllt.
         remaining_min: None,

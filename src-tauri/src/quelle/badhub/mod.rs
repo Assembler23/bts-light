@@ -46,7 +46,7 @@ use turnierkern::{TurnierBefehl, TurnierEreignis, TurnierStand};
 
 /// Version der eingebundenen Kern-Crate (gleich dem Tag in `Cargo.toml`,
 /// geprüft im Test `kern_version_passt_zum_cargo_tag`).
-pub const KERN_VERSION: &str = "0.26.0";
+pub const KERN_VERSION: &str = "0.27.0";
 
 /// Takt der Ereignis-Abfrage.
 const EREIGNIS_TAKT: Duration = Duration::from_secs(5);
@@ -1406,6 +1406,30 @@ pub fn feld_vergabe(courts: &[crate::btp::proto::CourtAssignment]) -> Result<(),
     })
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+/// Feldsperre aus der Halle (TL-Web `LockCourt`, Kern 0.27.0): `feld_sperren`.
+pub fn feld_sperren(court_id: i64, gesperrt: bool) -> Result<(), String> {
+    mit_quelle(|q| {
+        q.schreibrecht()?;
+        let stand = q.kern_stand();
+        let jetzt = schreiben::wandzeit(jetzt_ms());
+        let befehl = schreiben::feld_sperren(&stand, &q.paket, court_id, gesperrt, &jetzt)
+            .map_err(SchreibFehler::Ungueltig)?;
+        q.ausfuehren(befehl.into_iter().collect(), AKTEUR_HALLE)
+    })
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Gerade gesperrte Felder des gekoppelten Turniers (CourtID, Hinweis);
+/// `None` ohne badhub-Turnier.
+pub fn gesperrte_felder_jetzt() -> Option<Vec<(i64, String)>> {
+    let mut g = zustand();
+    let q = g.as_mut()?;
+    let stand = q.kern_stand();
+    let jetzt = schreiben::wandzeit(jetzt_ms());
+    Some(abbildung::gesperrte_felder(&q.paket, &stand, &jetzt))
 }
 
 /// Weiche Ergebnis (`write_result_to_btp`, `write_result_settled`).
