@@ -5100,6 +5100,26 @@ mod tests {
     }
 
     #[test]
+    fn tts_share_traegt_openrouter_und_bleibt_alt_lesbar() {
+        // Spec `ansage-openrouter` (O8): Schlüssel und Stimmen je Familie
+        // überstehen den Weg über den Relay …
+        let neu = AzureTtsShare {
+            dienst: "openrouter_eleven_v2".into(),
+            openrouter_key: "or".into(),
+            openrouter_voices: [("elevenlabs".to_string(), "sarah".to_string())]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&neu).unwrap();
+        assert_eq!(serde_json::from_str::<AzureTtsShare>(&json).unwrap(), neu);
+        // … und ein älterer Master/Relay ohne die Felder bleibt lesbar (leer).
+        let alt: AzureTtsShare =
+            serde_json::from_str(r#"{"dienst":"elevenlabs_v2","elevenlabs_key":"e"}"#).unwrap();
+        assert!(alt.openrouter_key.is_empty() && alt.openrouter_voices.is_empty());
+    }
+
+    #[test]
     fn azure_tts_share_roundtrips_and_defaults() {
         // Courts-Frame mit Azure-Vererbung (ADR 0003) hält den Roundtrip …
         roundtrip(&HostFrame::Courts {

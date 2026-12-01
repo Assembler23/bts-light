@@ -1915,7 +1915,19 @@ fn azure_share_aus(az: &crate::config::AzureTtsConfig) -> Option<relay_proto::Az
         }
         DienstArt::OpenRouter(_) => {
             s.openrouter_key = az.openrouter_key.clone();
-            s.openrouter_voices = az.openrouter_voices.clone();
+            // Nur bekannte Familien mit gültiger Stimme: hält den Share sicher
+            // unter dem 8-KiB-Deckel des Relays (sonst fiele die ganze
+            // Vererbung still weg) und schickt nichts, was der Slave ohnehin
+            // verwerfen würde.
+            s.openrouter_voices = az
+                .openrouter_voices
+                .iter()
+                .filter(|(familie, stimme)| {
+                    ["elevenlabs", "google", "microsoft"].contains(&familie.as_str())
+                        && crate::openrouter_tts::stimme_gueltig(stimme)
+                })
+                .map(|(f, v)| (f.clone(), v.clone()))
+                .collect();
         }
     }
     Some(s)
@@ -2122,6 +2134,11 @@ mod tests {
             Some("lily")
         );
         assert!(s.elevenlabs_key.is_empty() && s.gemini_key.is_empty() && s.key.is_empty());
+        // Unbekannte Familien und ungültige Stimmen reisen nicht mit.
+        az.openrouter_voices.insert("fremd".into(), "x".into());
+        az.openrouter_voices.insert("google".into(), "\"} x".into());
+        let s = super::azure_share_aus(&az).unwrap();
+        assert_eq!(s.openrouter_voices.len(), 1);
 
         // Gewählt, aber ohne Schlüssel → gar keine Share.
         az.dienst = "gemini_38_lite".into();
