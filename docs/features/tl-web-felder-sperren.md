@@ -240,3 +240,22 @@ Tablet sperren, am PC eine Einstellung speichern, prüfen dass die Sperre steht
 falsch, seit die Sperren beim Start aus der Config geladen werden.
 `docs/roadmap.md`: der Eintrag zum `keep_host_managed_fields`-Bug wird
 geschlossen.
+
+## Nachtrag: badhub-Turniere (v0.9.480, Turnierkern 0.27.0, badhub ADR-0105)
+
+Bei Quelle **badhub** ist die Sperre kein lokaler Merker mehr, sondern ein Kernbefehl:
+
+- `LockCourt {courtId, locked}` (TL-Web) und der Setup-Befehl `set_court_locked` werden über
+  `quelle::feld_sperren` zu `feld_sperren {feld: <Kern-Name des Felds>, gesperrt, jetzt}`
+  (`quelle/badhub/schreiben.rs::feld_sperren`). Unter der Lease, im Protokoll, hochgeladen wie ein Aufruf.
+  Würde sich nichts ändern (wirksam und von Hand schon so), entsteht kein Befehl. Kein Config-Schreiben.
+- Ob ein Feld gesperrt ist, sagt der Kern (`turnierkern::feld_gesperrt`): von Hand gesperrt **oder** eine im
+  Zeitplan geplante Sperre läuft (außer nach ihrem Beginn von Hand freigegeben). Jeder Takt übernimmt das in
+  die Laufzeit-Sperrliste (`quelle::sperren_abgleichen` → `TabletState::set_kern_sperren`), daraus lesen
+  Feldansicht, TL-Plan, Hallen-Vorverteilung und Auto-Vergabe wie bisher.
+- `CourtOverview`/`TlCourt` tragen additiv `lock_info` („Siegerehrung bis 13:00“, „von Hand gesperrt“), das
+  TL-Web zeigt es am Badge. Fehlt bei BTP.
+- badhub darf `feld_sperren`, `zeit_schieben` und `zeiten_zusammenschieben` übers Relay schicken
+  (`ERLAUBTE_ARTEN_BADHUB`); bei `feld_sperren` setzt die Halle `jetzt` (`ARTEN_MIT_JETZT`).
+- **BTP-Turniere unverändert:** `quelle::feld_sperren` liefert dort `None`, es bleibt bei Config + Laufzeit-Liste
+  (Test `btp_turniere_sperren_wie_bisher`).

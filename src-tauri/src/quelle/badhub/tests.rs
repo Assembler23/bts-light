@@ -111,6 +111,7 @@ pub(super) fn turnier(n: u32, s: System, hallen: &[(&str, u32)]) -> Vec<TurnierE
                         id: (*id).into(),
                         felder: *f,
                         fenster: vec![],
+                        ..Default::default()
                     })
                     .collect(),
                 dauer: 30,
@@ -120,6 +121,7 @@ pub(super) fn turnier(n: u32, s: System, hallen: &[(&str, u32)]) -> Vec<TurnierE
                 tage_je: Default::default(),
                 schnitte: Default::default(),
                 ziel: Default::default(),
+                ..Default::default()
             },
         },
     )
@@ -148,6 +150,7 @@ pub(super) fn turnier(n: u32, s: System, hallen: &[(&str, u32)]) -> Vec<TurnierE
         TurnierBefehl::ZeitplanRechnen {
             id: "plan".into(),
             ab: None,
+            abwesend: vec![],
         },
     )
     .unwrap();
@@ -896,4 +899,167 @@ async fn abbruch_beim_nachladen_laesst_einen_lueckenlosen_anfang_den_der_abgleic
     abgleich_schritt_in(&z, false, None).await;
     let g = z.lock().unwrap();
     assert_eq!(g.as_ref().unwrap().paket.ereignisse, voll);
+}
+
+// ── Kern 0.27.0: Feldnamen und Feldsperren (badhub ADR-0105) ────────────────
+
+/// Rahmen des Turniers ändern (vor dem ersten Aufruf erlaubt).
+fn rahmen_aendern(log: &mut Vec<TurnierEreignis>, id: &str, f: impl FnOnce(&mut ZeitplanRahmen)) {
+    let mut r = falten_turnier(log).planung.rahmen.expect("Rahmen");
+    f(&mut r);
+    befehl(
+        log,
+        TurnierBefehl::ZeitplanRahmenFestlegen {
+            id: id.into(),
+            rahmen: r,
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn eigene_feldnamen_aus_dem_kern_rahmen() {
+    let mut log = turnier(4, System::Ko { platz3: false }, &[("A", 2)]);
+    rahmen_aendern(&mut log, "r2", |r| {
+        r.hallen[0].namen = vec!["Center".into(), "Tribüne".into()];
+    });
+    let st = falten_turnier(&log);
+    // ohne Hallen im Paket: Namen aus dem Kern
+    let paket = paket_fuer(log.clone(), 4, vec![]);
+    let snap = abbilden(&st, &paket);
+    assert_eq!(snap.courts, vec!["Center", "Tribüne"]);
+    assert_eq!(
+        super::abbildung::feld_kern_name(&paket, &st, 2).as_deref(),
+        Some("Tribüne")
+    );
+    // mit Hallen im Paket (badhub schickt die Namen): Kern-Schreibweise gilt
+    let paket = paket_fuer(
+        log.clone(),
+        4,
+        vec![PaketHalle {
+            id: "A".into(),
+            name: "Sporthalle".into(),
+            felder: vec!["Center".into(), "Tribüne".into()],
+        }],
+    );
+    assert_eq!(
+        super::abbildung::feld_kern_name(&paket, &st, 1).as_deref(),
+        Some("Center")
+    );
+    // ein Aufruf auf „Center“ landet auf Feld 1
+    aufrufen(&mut log, "a1", 1, "Center").unwrap();
+    let snap = abbilden(&falten_turnier(&log), &paket_fuer(log.clone(), 4, vec![]));
+    assert_eq!(snap.matches[0].court_id, Some(1));
+}
+
+#[test]
+fn hallenname_des_kerns_im_abgeleiteten_feldnamen() {
+    let mut log = turnier(4, System::Ko { platz3: false }, &[("H1", 2), ("H2", 2)]);
+    rahmen_aendern(&mut log, "r2", |r| {
+        r.hallen[0].name = Some("Nord".into());
+    });
+    let st = falten_turnier(&log);
+    let hallen = vec![
+        PaketHalle {
+            id: "H1".into(),
+            name: "Nord".into(),
+            felder: vec!["1".into(), "2".into()],
+        },
+        PaketHalle {
+            id: "H2".into(),
+            name: "H2".into(),
+            felder: vec!["1".into(), "2".into()],
+        },
+    ];
+    let paket = paket_fuer(log.clone(), 4, hallen);
+    // Kern-Schreibweise „Nord 2“ (nicht „H1 2“), angezeigt wird die Nummer
+    assert_eq!(
+        super::abbildung::feld_kern_name(&paket, &st, 2).as_deref(),
+        Some("Nord 2")
+    );
+    assert_eq!(
+        super::abbildung::feld_kern_name(&paket, &st, 3).as_deref(),
+        Some("H2 1")
+    );
+    let snap = abbilden(&st, &paket);
+    assert_eq!(snap.court_infos[1].name, "2");
+    // ohne Paket-Hallen: Halle heißt wie im Kern
+    let snap = abbilden(&st, &paket_fuer(log, 4, vec![]));
+    assert_eq!(snap.locations[0].name, "Nord");
+}
+
+#[test]
+fn feldsperre_geplant_und_von_hand_ueber_den_kern() {
+    let mut log = turnier(4, System::Ko { platz3: false }, &[("A", 2)]);
+    rahmen_aendern(&mut log, "r2", |r| {
+        r.hallen[0].sperren = vec![Feldsperre {
+            feld: 1,
+            datum: "2026-12-06".into(),
+            von: "12:00".into(),
+            bis: "13:00".into(),
+            grund: Some("Siegerehrung".into()),
+        }];
+    });
+    let paket = paket_fuer(log.clone(), 4, vec![]);
+    let st = falten_turnier(&log);
+    assert_eq!(
+        super::abbildung::gesperrte_felder(&paket, &st, "2026-12-06T12:30:00"),
+        vec![(1, "Siegerehrung bis 13:00".to_string())]
+    );
+    assert!(super::abbildung::gesperrte_felder(&paket, &st, "2026-12-06T13:00:00").is_empty());
+
+    // „sperren“ auf ein freies Feld → feld_sperren mit dem Kern-Namen
+    let b = schreiben::feld_sperren(&st, &paket, 2, true, "2026-12-06T10:00:00")
+        .unwrap()
+        .expect("Befehl");
+    assert!(matches!(&b, TurnierBefehl::FeldSperren { feld, gesperrt: true, .. } if feld == "2"));
+    // „freigeben“ auf ein freies Feld ändert nichts
+    assert!(
+        schreiben::feld_sperren(&st, &paket, 2, false, "2026-12-06T10:00:00")
+            .unwrap()
+            .is_none()
+    );
+    // unbekanntes Feld
+    assert!(schreiben::feld_sperren(&st, &paket, 9, true, "2026-12-06T10:00:00").is_err());
+    // Freigabe während der geplanten Sperre hebt sie bis zu ihrem Ende auf
+    let b = schreiben::feld_sperren(&st, &paket, 1, false, "2026-12-06T12:10:00")
+        .unwrap()
+        .expect("Befehl");
+    let b = schreiben::mit_id(b, "f1".into());
+    befehl(&mut log, b).unwrap();
+    let st = falten_turnier(&log);
+    assert!(super::abbildung::gesperrte_felder(&paket, &st, "2026-12-06T12:30:00").is_empty());
+    // von Hand gesperrt
+    let b = schreiben::feld_sperren(&st, &paket, 2, true, "2026-12-06T14:00:00")
+        .unwrap()
+        .unwrap();
+    befehl(&mut log, schreiben::mit_id(b, "f2".into())).unwrap();
+    assert_eq!(
+        super::abbildung::gesperrte_felder(&paket, &falten_turnier(&log), "2026-12-06T18:00:00"),
+        vec![(2, "von Hand gesperrt".to_string())]
+    );
+}
+
+#[test]
+fn btp_turniere_sperren_wie_bisher() {
+    let config = crate::config::AppConfig::default();
+    assert_eq!(config.quelle, crate::config::QuelleArt::Btp);
+    assert!(crate::quelle::feld_sperren(&config, 3, true).is_none());
+    let tablet = crate::tablet::state::TabletState::default();
+    tablet.set_court_locked(3, true);
+    crate::quelle::sperren_abgleichen(&config, &tablet);
+    assert_eq!(
+        tablet.locked_courts(),
+        vec![3],
+        "BTP: lokale Sperrliste bleibt"
+    );
+    assert_eq!(tablet.sperr_hinweis(3), None);
+}
+
+#[test]
+fn feld_sperren_und_planung_unter_der_lease() {
+    for art in ["feld_sperren", "zeit_schieben", "zeiten_zusammenschieben"] {
+        assert!(schreiben::von_badhub_erlaubt(art), "{art}");
+    }
+    assert!(schreiben::ARTEN_MIT_JETZT.contains(&"feld_sperren"));
 }

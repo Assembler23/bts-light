@@ -1257,6 +1257,9 @@ export interface CourtOverview {
   ar_id: number;
   /** Feld vom Operator gesperrt (bts-light-seitig) → rot, keine Auto-Vergabe. */
   locked: boolean;
+  /** Hinweis zur Sperre eines badhub-Turniers („Siegerehrung bis 13:00“,
+   *  „von Hand gesperrt“; Kern 0.27.0). Fehlt bei BTP-Turnieren. */
+  lock_info?: string;
   /** Zeitpunkt (Unix-ms) des 1. Aufrufs = seit wann das Spiel auf dem Feld
    *  steht; null = kein Spiel. Grundlage des Aufruf-Timers. */
   on_court_since_ms: number | null;

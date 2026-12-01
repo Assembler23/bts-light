@@ -2460,6 +2460,11 @@ impl SyncEngine {
             return SyncOutcome::SnapshotDiscarded;
         }
 
+        // Feldsperren eines badhub-Turniers aus dem Kern (Kern 0.27.0): vor
+        // Hallen-Vorverteilung und Auto-Vergabe, die beide die Sperrliste
+        // lesen. Bei BTP passiert hier nichts.
+        crate::quelle::sperren_abgleichen(config, tablet);
+
         // Ereignis-Auslöser des TP-Uploads (ADR 0062): Auslosung oder
         // gefüllte Paarung seit dem letzten Abruf? Nur merken — den Termin
         // zieht der Sync-Loop vor, der den Takt-Zustand kennt.
