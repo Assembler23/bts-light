@@ -4,6 +4,17 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.481
+
+- **Turnierkern 0.28.0** – gleiche Version wie badhub. Neu im Kern: Im Schleifchenturnier lässt sich die nächste
+  Runde schon auslosen, während die laufende noch gespielt wird (höchstens zwei Runden zugleich offen). Sind
+  Felder frei, muss niemand auf die letzten Spiele warten.
+- **Aufruf bei badhub-Turnieren** – ein Spiel der vorab gelosten Runde kommt erst aufs Feld, wenn alle vier frei
+  sind. Die Automatik überspringt es bis dahin wie jedes Spiel mit belegten Personen; von Hand lehnt der Kern den
+  Aufruf mit Hinweis ab.
+- **Ergebnisse im Schleifchenturnier** lassen sich jetzt in jeder Runde korrigieren, nicht nur in der letzten.
+- **BTP-Turniere** bleiben unverändert.
+
 ## v0.9.480
 
 - **Turnierkern 0.27.0** – gleiche Version wie badhub. Neu im Kern: Feldnamen und Hallennamen, geplante
