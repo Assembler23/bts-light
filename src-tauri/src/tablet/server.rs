@@ -6720,10 +6720,7 @@ mod tests {
         let resp = process_result(&ctx, &body_with(&[(21, 10), (21, 15)])).await;
         assert!(!resp.ok);
         assert!(resp.permanent, "Tablet soll aufhören zu wiederholen");
-        assert_eq!(
-            resp.error.as_deref(),
-            Some(crate::quelle::NUR_LESEN_TEXT)
-        );
+        assert_eq!(resp.error.as_deref(), Some(crate::quelle::NUR_LESEN_TEXT));
         assert!(ctx.tablet.btp_retries().is_empty());
         assert!(ctx
             .tablet

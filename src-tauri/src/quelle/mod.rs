@@ -456,10 +456,7 @@ mod tests {
                 .map(|_| ()),
             text
         );
-        assert_eq!(
-            write_highlight_to_btp(&config, &[]).await.map(|_| ()),
-            text
-        );
+        assert_eq!(write_highlight_to_btp(&config, &[]).await.map(|_| ()), text);
 
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert_eq!(zaehler.load(Ordering::SeqCst), 0);
