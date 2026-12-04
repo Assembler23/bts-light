@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "bts-light"
-version = "0.9.481"
+version = "0.9.482"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5604,8 +5604,8 @@ dependencies = [
 
 [[package]]
 name = "turnierkern"
-version = "0.27.0"
-source = "git+https://github.com/Assembler23/turnierkern?tag=v0.27.0#0d61809593b70a5baa754868572008be93f3c844"
+version = "0.28.0"
+source = "git+https://github.com/Assembler23/turnierkern?tag=v0.28.0#035c4886f226bd4ddd4b4bdce89652542f2be776"
 dependencies = [
  "serde",
 ]

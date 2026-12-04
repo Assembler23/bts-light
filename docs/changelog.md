@@ -4,13 +4,24 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
-## v0.9.481
+## v0.9.482
 
 - **BTP nur lesen** – neuer Haken im Setup (Abschnitt BTP-Verbindung) für Turniere, in denen ein anderes
   Programm die Ergebnisse in BTP einträgt. bts-light liest BTP dann nur und schickt den Stand an den
   badhub-Liveticker; nach BTP geht nichts mehr – keine Feldvergabe, keine Schiedsrichter, keine
   Aufrufmarke, kein Nachschub. Ergebnisse von Tablets und aus dem TL-Web werden mit einem Hinweis
   abgelehnt. Das Dashboard zeigt „BTP nur lesen“. Standard: aus.
+
+## v0.9.481
+
+- **Turnierkern 0.28.0** – gleiche Version wie badhub. Neu im Kern: Im Schleifchenturnier lässt sich die nächste
+  Runde schon auslosen, während die laufende noch gespielt wird (höchstens zwei Runden zugleich offen). Sind
+  Felder frei, muss niemand auf die letzten Spiele warten.
+- **Aufruf bei badhub-Turnieren** – ein Spiel der vorab gelosten Runde kommt erst aufs Feld, wenn alle vier frei
+  sind. Die Automatik überspringt es bis dahin wie jedes Spiel mit belegten Personen; von Hand lehnt der Kern den
+  Aufruf mit Hinweis ab.
+- **Ergebnisse im Schleifchenturnier** lassen sich jetzt in jeder Runde korrigieren, nicht nur in der letzten.
+- **BTP-Turniere** bleiben unverändert.
 
 ## v0.9.480
 

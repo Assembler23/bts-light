@@ -356,7 +356,7 @@ gilt nur für Installationen, die schon vor v0.9.6 im Einsatz waren.
 ## Umgesetzt, aber noch nicht abgenommen
 
 - **BTP nur lesen** — Spec: [features/btp-nur-lesen.md](features/btp-nur-lesen.md)
-  (v0.9.481, 04.12.2026). bts-light als reiner Leser neben einem fremden
+  (v0.9.482, 04.12.2026). bts-light als reiner Leser neben einem fremden
   Livescoring-Programm, das in BTP schreibt; Liveticker-Push läuft weiter.
   Offen: Feldtest mit dem fremden Programm. Spätere Idee: Eingabeknöpfe in
   TL-Web und Tablet ausblenden statt im Kern abzulehnen.

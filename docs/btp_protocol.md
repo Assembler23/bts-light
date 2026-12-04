@@ -693,7 +693,7 @@ Anteil auflösbarer Plätze mit jeder Runde.
 
 ## Schreiben: SENDUPDATE
 
-> **„BTP nur lesen“ (seit v0.9.481, Spec `btp-nur-lesen`):** Steht der Schalter
+> **„BTP nur lesen“ (seit v0.9.482, Spec `btp-nur-lesen`):** Steht der Schalter
 > `btp_nur_lesen` (Quelle BTP), lehnen alle fünf Schreib-Weichen in
 > `quelle/mod.rs` (`write_result_to_btp`, `write_result_settled`,
 > `write_courts_to_btp`, `write_officials_to_btp`, `write_highlight_to_btp`)

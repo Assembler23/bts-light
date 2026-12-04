@@ -288,7 +288,7 @@ warteten, bleiben liegen. Nimmst du den Haken wieder heraus, schickt
 bts-light sie nach.
 
 **Nicht auf eine ältere Fassung zurückwechseln**, solange der Haken gesetzt
-ist. Fassungen vor v0.9.481 kennen ihn nicht und würden wieder nach BTP
+ist. Fassungen vor v0.9.482 kennen ihn nicht und würden wieder nach BTP
 schreiben.
 
 ### TP-Datei (Turnierdatenbank)
