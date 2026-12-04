@@ -1978,7 +1978,12 @@ impl SyncEngine {
         // (Turnierleitungs-Oberfläche). Die Vormerkungen oben werden trotzdem
         // gepflegt, damit ein Wiedereinschalten nicht auf altem Stand
         // aufsetzt.
-        if !config.auto_assign.enabled || tablet.auto_assign_paused() {
+        // „BTP nur lesen“ wie ausgeschaltet: ohne Write keine Reservierung,
+        // keine Vormerkung, keine gelöste Rotation (Spec `btp-nur-lesen`).
+        if !config.auto_assign.enabled
+            || tablet.auto_assign_paused()
+            || crate::quelle::btp_nur_lesen(config)
+        {
             tablet.set_mp_idle(false, now);
             return (Vec::new(), Vec::new());
         }
@@ -2621,7 +2626,11 @@ impl SyncEngine {
         // bewusst NACH `set_snapshot` — der Roster ist dann ans Turnier
         // gebunden und um neue BTP-Officials ergänzt. Master-only: der
         // Ansage-Slave ist oben schon zurückgekehrt.
-        self.track_officials(&snapshot, tablet);
+        // „BTP nur lesen“: keine lokale Besetzung, die BTP nie erreicht (R2).
+        let sr_besetzen = !crate::quelle::btp_nur_lesen(config);
+        if sr_besetzen {
+            self.track_officials(&snapshot, tablet);
+        }
         // Aufruf-Automatik (ADR 0075): ruft über denselben Weg wie ein
         // Hand-Aufruf; der Aufruf räumt die Auto-Halle (E3). Erst alle
         // eintragen, dann SR/AR zuteilen, dann ansagen (ADR 0080) — so trägt
@@ -2642,11 +2651,13 @@ impl SyncEngine {
         }
         // Gerufene Partien besetzen (ADR 0080) — nach der Feld-Rotation, die
         // Vorrang hat; auch ohne neue Aufrufe (Nachrücken, Freigaben).
-        crate::tablet::meetingpoint::gerufene_besetzen(
-            tablet,
-            &snapshot,
-            crate::tablet::tl::heutiges_datum(now_ms()),
-        );
+        if sr_besetzen {
+            crate::tablet::meetingpoint::gerufene_besetzen(
+                tablet,
+                &snapshot,
+                crate::tablet::tl::heutiges_datum(now_ms()),
+            );
+        }
         for (match_id, location_id) in auto_gerufen {
             // Angesagt wie ein Hand-Aufruf (`meetingpoint::hand_aufruf`).
             tablet.publish_announce_job(
@@ -3972,6 +3983,20 @@ mod tests {
             },
             ..AppConfig::default()
         }
+    }
+
+    /// „BTP nur lesen“: Die Auto-Vergabe plant nichts und reserviert kein
+    /// Feld lokal — es gäbe keinen Write, der die Reservierung einlöst.
+    #[test]
+    fn auto_assign_bei_nur_lesen_plant_nichts() {
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        let snap = snap_with(vec![court(1, None)], vec![ready_match(7, 1)], Vec::new());
+        let mut cfg = cfg_auto(true, 0.0);
+        cfg.btp_nur_lesen = true;
+        let (courts, matches) = engine.auto_assign(&cfg, &snap, &tablet);
+        assert!(courts.is_empty() && matches.is_empty());
+        assert!(engine.pending_auto.is_empty(), "keine Vormerkung");
     }
 
     #[test]

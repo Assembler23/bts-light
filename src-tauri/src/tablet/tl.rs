@@ -2698,9 +2698,14 @@ async fn execute_result_action(
     // „Anmeldung abgelehnt" etwas völlig anderes als „nicht erreichbar".
     if !errors.is_empty() {
         tracing::warn!(
-            "TL-Web: {} nicht geschrieben ({}) — Nachschub übernimmt",
+            "TL-Web: {} nicht geschrieben ({}){}",
             action_label(action),
-            errors.join(" | ")
+            errors.join(" | "),
+            if crate::quelle::nachschub_moeglich(config) {
+                " — Nachschub übernimmt"
+            } else {
+                ""
+            }
         );
     }
     Some(if errors.is_empty() {
@@ -3210,6 +3215,9 @@ async fn execute_highlight_action(
         }
         Err(e) => {
             tracing::warn!("TL-Web: Zeilenfarbe für Spiel {match_id} nicht geschrieben: {e}");
+            if crate::quelle::btp_nur_lesen(config) {
+                return Some(TlResponse::err(C::NotAllowed, e));
+            }
             Some(TlResponse::err(
                 C::BtpError,
                 format!("BTP hat die Farbe nicht übernommen: {e}"),

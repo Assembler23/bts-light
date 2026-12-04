@@ -100,6 +100,10 @@ pub fn schreiben_moeglich(config: &AppConfig) -> bool {
 /// wie bisher (`BtpError`, „BTP hat abgelehnt: …“), bei badhub die Ablehnung
 /// selbst — die Halle soll nicht „BTP“ lesen, wo es kein BTP gibt.
 pub fn schreib_ablehnung(config: &AppConfig, fehler: &str) -> relay_proto::TlResponse {
+    // „Nur lesen“: BTP hat nichts gesehen — kein „BTP hat abgelehnt“.
+    if btp_nur_lesen(config) {
+        return relay_proto::TlResponse::err(relay_proto::TlErrorCode::NotAllowed, fehler);
+    }
     match config.quelle {
         QuelleArt::Btp => relay_proto::TlResponse::err(
             relay_proto::TlErrorCode::BtpError,

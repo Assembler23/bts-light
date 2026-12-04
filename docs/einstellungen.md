@@ -276,6 +276,20 @@ Weiter laufen alle Funktionen, die nur lesen: Liveticker, Monitore,
 dabei nur gelesen. Im Dashboard steht oben ein Hinweis „BTP nur lesen“.
 
 Der Haken wirkt nach dem nächsten **Stoppen und Starten** der Übertragung.
+Das Speichern der Einstellungen startet die Übertragung ohnehin neu.
+
+Auch die **Schiedsrichter-Automatik** ruht: bts-light teilt niemanden mehr
+selbst ein, weil diese Besetzung nie in BTP ankäme. Teilst du im TL-Web von
+Hand jemanden ein, bleibt das nur in bts-light sichtbar und erreicht BTP
+nicht. Am besten lässt du „Mit Schiedsrichtern spielen“ aus.
+
+Ergebnisse, die vor dem Setzen des Hakens noch auf einen zweiten Versuch
+warteten, bleiben liegen. Nimmst du den Haken wieder heraus, schickt
+bts-light sie nach.
+
+**Nicht auf eine ältere Fassung zurückwechseln**, solange der Haken gesetzt
+ist. Fassungen vor v0.9.481 kennen ihn nicht und würden wieder nach BTP
+schreiben.
 
 ### TP-Datei (Turnierdatenbank)
 

@@ -3939,6 +3939,18 @@ pub(crate) async fn process_result(ctx: &ServerCtx, body: &ResultBody) -> Result
         };
     }
 
+    // „BTP nur lesen“: Ein anderes Programm führt BTP. Dauerhaft absagen,
+    // VOR jedem Stempel — das Tablet zeigt den Grund und hört auf zu
+    // wiederholen; ein Wiederholen könnte die Absage nie ändern.
+    if crate::quelle::btp_nur_lesen(&ctx.config) {
+        tracing::info!(
+            "Ergebnis vom Tablet abgelehnt (Feld {}, Match {}): BTP nur lesen",
+            body.court_id,
+            m.id
+        );
+        return ResultResponse::dauerhaft(crate::quelle::NUR_LESEN_TEXT);
+    }
+
     let raw_sets: Vec<(i64, i64)> = body.sets.iter().map(|s| (s.a, s.b)).collect();
     let (sets, team1_won, score_status) =
         match derive_result(raw_sets, body.walkover, body.retired, false, body.winner) {
@@ -6698,6 +6710,29 @@ mod tests {
     /// Nachschub-Queue (A5): Schlägt der BTP-Write fehl, landet der
     /// komplette MatchUpdate in der Queue — der Sync-Loop reicht ihn nach,
     /// sobald BTP wieder antwortet.
+    /// „BTP nur lesen“: Das Tablet bekommt eine DAUERHAFTE Absage mit dem
+    /// Grund (kein „wird wiederholt, bis es ankommt“ alle 5 s), nichts landet
+    /// im Nachschub, und das Spielende wird nicht gestempelt.
+    #[tokio::test]
+    async fn process_result_bei_nur_lesen_dauerhaft_abgelehnt() {
+        let mut ctx = make_ctx(1);
+        ctx.config.btp_nur_lesen = true;
+        let resp = process_result(&ctx, &body_with(&[(21, 10), (21, 15)])).await;
+        assert!(!resp.ok);
+        assert!(resp.permanent, "Tablet soll aufhören zu wiederholen");
+        assert_eq!(
+            resp.error.as_deref(),
+            Some(crate::quelle::NUR_LESEN_TEXT)
+        );
+        assert!(ctx.tablet.btp_retries().is_empty());
+        assert!(ctx
+            .tablet
+            .match_times_store()
+            .entry(42)
+            .and_then(|e| e.finished_ms)
+            .is_none());
+    }
+
     #[tokio::test]
     async fn process_result_failure_queues_btp_retry() {
         let ctx = make_ctx(1); // Port 1: Verbindung wird sofort abgewiesen
