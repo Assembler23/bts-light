@@ -693,6 +693,18 @@ Anteil auflösbarer Plätze mit jeder Runde.
 
 ## Schreiben: SENDUPDATE
 
+> **„BTP nur lesen“ (seit v0.9.482, Spec `btp-nur-lesen`):** Steht der Schalter
+> `btp_nur_lesen` (Quelle BTP), lehnen alle fünf Schreib-Weichen in
+> `quelle/mod.rs` (`write_result_to_btp`, `write_result_settled`,
+> `write_courts_to_btp`, `write_officials_to_btp`, `write_highlight_to_btp`)
+> sofort ab — **vor** dem `LOGIN`, es wird kein Socket geöffnet. Gelesen wird
+> weiter per `SENDTOURNAMENTINFO` im 5-s-Takt; das ist eine Anfrage ohne
+> Anmeldung und ohne Zustand in BTP. `schreiben_moeglich`/`nachschub_moeglich`
+> sind dann falsch: Auto-Vergabe, Schiedsrichter-Abgleich, Aufrufmarke (P1)
+> und Nachschub-Queue laufen gar nicht erst an. Für ein zweites Programm, das
+> selbst in BTP schreibt (fremdes Livescoring), ist bts-light damit ein
+> reiner Leser.
+
 `SENDUPDATE` schreibt ein Match-Ergebnis zurück nach BTP – die Grundlage
 für den digitalen Spielzettel (Tablet → bts-light → BTP).
 

@@ -396,6 +396,9 @@ export function SetupWizard({
   >({ kind: "idle" });
   const [host, setHost] = useState(initialConfig.btp.host);
   const [port, setPort] = useState(String(initialConfig.btp.port));
+  // „BTP nur lesen“ (Spec btp-nur-lesen): ein anderes Programm führt BTP,
+  // bts-light liest nur und schickt den Stand an den Liveticker.
+  const [btpNurLesen, setBtpNurLesen] = useState(initialConfig.btp_nur_lesen ?? false);
   const [btpPassword, setBtpPassword] = useState(
     initialConfig.btp.password ?? "",
   );
@@ -972,6 +975,7 @@ export function SetupWizard({
       tournament_uuid: extractTournamentGuid(tournamentGuid),
       connection_mode: connectionMode,
       slave_mode: slaveMode,
+      btp_nur_lesen: btpNurLesen,
       // Unverändert durchreichen: die Bindung an die GUID entsteht nur in pickTpDatei.
       tp_upload: {
         path: tpPath,
@@ -1968,6 +1972,24 @@ export function SetupWizard({
             „BTP-Passwort". Ohne diese Einstellung meldet der Test „Verbindung
             verweigert".
           </p>
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={btpNurLesen}
+              onChange={(e) => setBtpNurLesen(e.currentTarget.checked)}
+            />
+            <span>
+              <strong>BTP nur lesen</strong>
+              <span className="block text-xs text-slate-500">
+                Für Turniere, in denen ein anderes Programm die Ergebnisse in BTP
+                einträgt. bts-light liest nur und schickt den Stand an den
+                Liveticker – keine Feldvergabe, keine Ergebnisse, keine Farben und
+                keine Schiedsrichter nach BTP. Eingaben an Tablets und im TL-Web
+                werden abgelehnt.
+              </span>
+            </span>
+          </label>
           <button
             onClick={runTest}
             disabled={test.kind === "testing" || host.trim() === ""}

@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "bts-light"
-version = "0.9.481"
+version = "0.9.482"
 dependencies = [
  "axum",
  "base64 0.23.1",

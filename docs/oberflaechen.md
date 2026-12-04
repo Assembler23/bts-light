@@ -50,6 +50,12 @@ Tab auf. Am PC einer fernen Halle fehlt der Knopf.
 <!-- pruef: /label="Turnierleitung"/ in src/components/AppShell.tsx -->
 <!-- pruef: "Turnierleitung öffnen" in src/pages/FieldOverviewPage.tsx -->
 
+Ist in den Einstellungen [BTP nur lesen](einstellungen.md#btp-nur-lesen)
+gesetzt (seit v0.9.482), steht auf der Startseite **Status** oben ein blauer
+Hinweis **„BTP nur lesen“**. Er erklärt, warum keine Feldvergabe läuft und
+warum Eingaben an Tablets und im TL-Web abgelehnt werden.
+<!-- pruef: "BTP nur lesen" in src/pages/Dashboard.tsx -->
+
 Läuft alles, steht dort **„Verbunden – Liveticker aktuell"** (seit v0.9.382).
 <!-- pruef: "Verbunden – Liveticker aktuell" in src-tauri/src/commands.rs -->
 

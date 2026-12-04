@@ -1410,6 +1410,11 @@ pub struct AppConfig {
     /// `#[serde(default)]` hält ältere Konfigurationsdateien lesbar.
     #[serde(default)]
     pub slave_mode: bool,
+    /// „BTP nur lesen“ (Spec `btp-nur-lesen`): Ein anderes Programm führt BTP;
+    /// bts-light liest nur und pusht an den Liveticker — kein Schreibweg nach
+    /// BTP (`quelle::btp_nur_lesen`). Standard: aus. Wirkt nur bei Quelle BTP.
+    #[serde(default)]
+    pub btp_nur_lesen: bool,
     /// Cloud-Ansage-Slave (Mehr-Hallen über Cloud, B1a): Namespace/Kopplungs-Code
     /// des MASTERS. Ist er gesetzt UND `slave_mode` aktiv, holt diese Instanz die
     /// Hallen-Matches + Freitext NICHT aus BTP, sondern aus dem Cloud-Relay des
@@ -3220,6 +3225,7 @@ mod tests {
             connection_mode: ConnectionMode::Cloud,
             tls: TlsConfig::default(),
             slave_mode: false,
+            btp_nur_lesen: false,
             master_namespace: String::new(),
             slave_mux: SlaveMuxConfig::default(),
             announce: AnnounceConfig {
