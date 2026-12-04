@@ -249,6 +249,34 @@ gekoppeltem Turnier.
 das ist die schnellste Kontrolle, ob du beim richtigen Turnier bist. Der Test
 **speichert nichts**; zum Übernehmen musst du unten trotzdem speichern.
 
+#### BTP nur lesen
+
+Der Haken **BTP nur lesen** ist für Turniere gedacht, in denen ein **anderes
+Programm** die Ergebnisse in BTP einträgt. bts-light schaut dann nur zu: Es
+liest BTP alle paar Sekunden und schickt den Stand an den badhub-Liveticker.
+<!-- pruef: "BTP nur lesen" in src/pages/SetupWizard.tsx -->
+
+Voreinstellung: **aus**.
+<!-- pruef: /pub btp_nur_lesen: bool/ in src-tauri/src/config.rs -->
+
+Mit dem Haken schreibt bts-light **nichts** nach BTP. Es meldet sich dort nicht
+einmal zum Schreiben an. Das heißt:
+
+- keine automatische Feldvergabe,
+- keine Schiedsrichter-Besetzung,
+- keine gelbe Aufrufmarke,
+- kein Nachschieben alter Ergebnisse.
+
+Gibt jemand an einem Tablet oder im TL-Web ein Ergebnis ein, weist bts-light
+die Eingabe mit der Meldung „BTP ist auf ‚nur lesen‘ gestellt“ ab. Dasselbe
+gilt für eine Feldzuweisung. Die Eingabe gehört dann in das führende Programm.
+
+Weiter laufen alle Funktionen, die nur lesen: Liveticker, Monitore,
+Übersicht, TL-Web als Ansicht und der Versand der TP-Datei. Die TP-Datei wird
+dabei nur gelesen. Im Dashboard steht oben ein Hinweis „BTP nur lesen“.
+
+Der Haken wirkt nach dem nächsten **Stoppen und Starten** der Übertragung.
+
 ### TP-Datei (Turnierdatenbank)
 
 *Nicht im Ansage-Slave-Modus — nur der Master lädt hoch.*

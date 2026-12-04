@@ -367,6 +367,15 @@ export function Dashboard({ config, status, onNavigate, onConfigSaved }: Props) 
         </p>
       </header>
 
+      {/* „BTP nur lesen“ (Spec btp-nur-lesen): sichtbar machen, warum keine
+          Feldvergabe läuft und Eingaben abgelehnt werden. */}
+      {config.btp_nur_lesen && config.quelle !== "badhub" && config.quelle !== "punktspiel" && (
+        <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
+          <strong>BTP nur lesen</strong> – bts-light schreibt nichts nach BTP und schickt
+          den Stand nur an den Liveticker.
+        </p>
+      )}
+
       {/* badhub-Turnier (Paket L3): Abgleich, Rückgabe, Übernahme. Bei BTP leer. */}
       {running && config.quelle === "badhub" && !config.slave_mode && <BadhubAbgleichPanel />}
       {/* Standby-PC (Paket S2): Spiegelstand, Sicherung einlesen, Übernehmen. */}

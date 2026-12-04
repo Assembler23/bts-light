@@ -72,13 +72,25 @@ pub fn turnier_schluessel(config: &AppConfig) -> Option<String> {
     }
 }
 
+/// Ablehnung jedes Schreibwegs, wenn BTP auf „nur lesen“ steht.
+pub const NUR_LESEN_TEXT: &str =
+    "BTP ist auf „nur lesen“ gestellt – Eingaben im führenden Programm.";
+
+/// Steht die Quelle BTP auf „nur lesen“ (Spec `btp-nur-lesen`)? Dann führt
+/// ein anderes Programm BTP, und kein Schreibweg darf BTP berühren. Bei
+/// badhub und Punktspiel ohne Wirkung.
+pub fn btp_nur_lesen(config: &AppConfig) -> bool {
+    config.quelle == QuelleArt::Btp && config.btp_nur_lesen
+}
+
 /// Darf gerade geschrieben werden? Bei BTP immer (wie bisher — ob BTP
 /// erreichbar ist, zeigt erst der Schreibversuch); bei badhub nur mit
 /// gültiger Lease. Damit schweigen Auto-Vergabe und Schiedsrichter-Abgleich
 /// ohne Lease, statt jeden Takt eine Warnung zu schreiben.
 pub fn schreiben_moeglich(config: &AppConfig) -> bool {
     match config.quelle {
-        QuelleArt::Btp => true,
+        // „Nur lesen“: Auto-Vergabe, Schiedsrichter und Aufrufmarke schweigen.
+        QuelleArt::Btp => !config.btp_nur_lesen,
         QuelleArt::Badhub => !config.slave_mode && badhub::schreiben_moeglich(),
         QuelleArt::Punktspiel => !config.slave_mode && punktspiel::schreiben_moeglich(),
     }
@@ -194,7 +206,7 @@ pub fn btp_dienste(config: &AppConfig) -> bool {
 /// BTP: Bei badhub scheitert ein Write nie am Netz, nur am Kern oder an der
 /// fehlenden Lease — ein Nachschub wiederholte dieselbe Ablehnung.
 pub fn nachschub_moeglich(config: &AppConfig) -> bool {
-    config.quelle == QuelleArt::Btp
+    config.quelle == QuelleArt::Btp && !config.btp_nur_lesen
 }
 
 // ── Schreibwege ─────────────────────────────────────────────────────────────
@@ -235,6 +247,10 @@ pub(crate) async fn write_result_to_btp(
     config: &AppConfig,
     update: &proto::MatchUpdate,
 ) -> Result<(), String> {
+    // Riegel „nur lesen“: vor jedem Socket, auch vor dem LOGIN.
+    if btp_nur_lesen(config) {
+        return Err(NUR_LESEN_TEXT.into());
+    }
     match config.quelle {
         QuelleArt::Btp => btp::write_result_to_btp(config, update).await,
         QuelleArt::Badhub => badhub_weiche(config, || badhub::ergebnis(update)),
@@ -247,6 +263,10 @@ pub(crate) async fn write_result_settled(
     tablet: &TabletState,
     update: &proto::MatchUpdate,
 ) -> Result<(), String> {
+    // Riegel „nur lesen“: vor jedem Socket, auch vor dem LOGIN.
+    if btp_nur_lesen(config) {
+        return Err(NUR_LESEN_TEXT.into());
+    }
     match config.quelle {
         QuelleArt::Btp => btp::write_result_settled(config, tablet, update).await,
         QuelleArt::Badhub => badhub_weiche(config, || badhub::ergebnis(update)),
@@ -259,6 +279,10 @@ pub(crate) async fn write_courts_to_btp(
     courts: &[proto::CourtAssignment],
     match_courts: &[proto::MatchCourt],
 ) -> Result<(), String> {
+    // Riegel „nur lesen“: vor jedem Socket, auch vor dem LOGIN.
+    if btp_nur_lesen(config) {
+        return Err(NUR_LESEN_TEXT.into());
+    }
     match config.quelle {
         QuelleArt::Btp => btp::write_courts_to_btp(config, courts, match_courts).await,
         QuelleArt::Badhub => badhub_weiche(config, || badhub::feld_vergabe(courts)),
@@ -272,6 +296,10 @@ pub(crate) async fn write_officials_to_btp(
     zyklus: &BtpSnapshot,
     tablet: &TabletState,
 ) -> Result<Vec<proto::MatchCourt>, String> {
+    // Riegel „nur lesen“: vor jedem Socket, auch vor dem LOGIN.
+    if btp_nur_lesen(config) {
+        return Err(NUR_LESEN_TEXT.into());
+    }
     match config.quelle {
         QuelleArt::Btp => btp::write_officials_to_btp(config, entries, zyklus, tablet).await,
         QuelleArt::Badhub => badhub_weiche(config, || badhub::offizielle(entries)),
@@ -284,6 +312,10 @@ pub(crate) async fn write_highlight_to_btp(
     config: &AppConfig,
     entries: &[proto::HighlightEntry],
 ) -> Result<usize, String> {
+    // Riegel „nur lesen“: vor jedem Socket, auch vor dem LOGIN.
+    if btp_nur_lesen(config) {
+        return Err(NUR_LESEN_TEXT.into());
+    }
     match config.quelle {
         QuelleArt::Btp => btp::write_highlight_to_btp(config, entries).await,
         // Zeilenfarbe gibt es nur in BTP; bei Kern-Turnieren gilt der lokale
@@ -394,6 +426,64 @@ mod tests {
         assert!(!dir.path().join("btp-retry.json").exists());
         assert!(!nachschub_moeglich(&config));
         assert!(!btp_dienste(&config));
+    }
+
+    /// „BTP nur lesen“: Kein Schreibweg öffnet einen Socket zu BTP, nichts
+    /// landet im Nachschub — der TP-Upload (nur lesend) bleibt erlaubt.
+    #[tokio::test]
+    async fn nur_lesen_schreibt_nie_nach_btp() {
+        let (mut config, zaehler) = badhub_mit_lauscher().await;
+        config.quelle = QuelleArt::Btp;
+        config.btp_nur_lesen = true;
+        let tablet = TabletState::default();
+        let dir = tempfile::tempdir().unwrap();
+        tablet.set_btp_retry_path(dir.path().join("btp-retry.json"));
+
+        let text = Err(NUR_LESEN_TEXT.to_string());
+        assert_eq!(write_result_to_btp(&config, &update(7)).await, text);
+        assert_eq!(
+            write_result_settled(&config, &tablet, &update(7)).await,
+            text
+        );
+        assert_eq!(write_courts_to_btp(&config, &[], &[]).await, text);
+        assert_eq!(
+            write_officials_to_btp(&config, &[], &leer(), &tablet)
+                .await
+                .map(|_| ()),
+            text
+        );
+        assert_eq!(
+            write_highlight_to_btp(&config, &[]).await.map(|_| ()),
+            text
+        );
+
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(zaehler.load(Ordering::SeqCst), 0);
+        assert!(!tablet.btp_retry_pending(7));
+        assert!(btp_nur_lesen(&config));
+        assert!(!schreiben_moeglich(&config));
+        assert!(!nachschub_moeglich(&config));
+        assert!(btp_dienste(&config));
+    }
+
+    /// Der Schalter gilt nur für BTP: Bei einem badhub-Turnier bleiben die
+    /// Kern-Wege unberührt.
+    #[tokio::test]
+    async fn nur_lesen_wirkt_nicht_bei_badhub() {
+        let (mut config, _) = badhub_mit_lauscher().await;
+        config.btp_nur_lesen = true;
+        assert!(!btp_nur_lesen(&config));
+        assert_eq!(write_highlight_to_btp(&config, &[]).await, Ok(0));
+    }
+
+    #[test]
+    fn alte_config_ohne_nur_lesen_liest_aus() {
+        let mut alt = serde_json::to_value(AppConfig::default()).unwrap();
+        alt.as_object_mut().unwrap().remove("btp_nur_lesen");
+        let config: AppConfig = serde_json::from_value(alt).unwrap();
+        assert!(!config.btp_nur_lesen);
+        assert!(schreiben_moeglich(&config));
+        assert!(nachschub_moeglich(&config));
     }
 
     #[test]

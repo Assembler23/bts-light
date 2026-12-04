@@ -926,6 +926,8 @@ export interface AppConfig {
    *  kein Liveticker-Push/Auto-Vergabe/Tablet-Server. Zweiter Rechner in der
    *  anderen Halle, der nur Ansagen macht (es gibt genau einen Master). */
   slave_mode: boolean;
+  /** „BTP nur lesen“ (Spec btp-nur-lesen): kein Schreibweg nach BTP. Fehlt = aus. */
+  btp_nur_lesen?: boolean;
   /** Cloud-Ansage-Slave (Mehr-Hallen über Cloud): Kopplungs-Code/Namespace des
    *  Masters. Gesetzt + slave_mode → Hallen-Matches/Freitext kommen aus dem
    *  Cloud-Relay statt BTP. Leer = klassischer LAN-Slave. */

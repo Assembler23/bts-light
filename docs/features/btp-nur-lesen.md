@@ -1,6 +1,6 @@
 # BTP nur lesen (Spec)
 
-Stand: 04.12.2026 · Status: **Entwurf, zur Freigabe**
+Stand: 04.12.2026 · Status: **freigegeben 04.12.2026, umgesetzt in v0.9.481**
 
 ## Warum
 

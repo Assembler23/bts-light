@@ -843,6 +843,12 @@ impl SyncEngine {
         tablet: &TabletState,
         snapshot: &BtpSnapshot,
     ) {
+        // „BTP nur lesen“: keine Aufrufmarke — sonst scheiterte der Diff jeden
+        // Takt erneut an der Weiche und schriebe eine Warnung. Bewusst nicht
+        // `schreiben_moeglich`: badhub ohne Lease führt den Merker lokal weiter.
+        if crate::quelle::btp_nur_lesen(config) {
+            return;
+        }
         // Gewünschter Stand: gerufene Matches, die im Snapshot noch ruf-bar
         // sind — und keine Handfarbe tragen (ADR 0056).
         let desired = highlight_desired(
@@ -1449,6 +1455,10 @@ impl SyncEngine {
         tablet: &TabletState,
         snapshot: &BtpSnapshot,
     ) {
+        // „BTP nur lesen“: kein Nachschub, die Einträge bleiben liegen.
+        if crate::quelle::btp_nur_lesen(config) {
+            return;
+        }
         let entries = tablet.btp_retries();
         if entries.is_empty() {
             return;
@@ -3977,6 +3987,26 @@ mod tests {
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].match_id, 7);
         assert_eq!(matches[0].court_id, 1);
+    }
+
+    /// „BTP nur lesen“: Ein alter Nachschub-Eintrag (etwa aus einem früheren
+    /// Turnier) wird nicht abgearbeitet — kein Versuch, kein Takt-Stempel,
+    /// der Eintrag bleibt liegen.
+    #[tokio::test]
+    async fn nur_lesen_arbeitet_alten_nachschub_nicht_ab() {
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        let dir = tempfile::tempdir().unwrap();
+        tablet.set_btp_retry_path(dir.path().join("btp-retry.json"));
+        tablet.queue_btp_retry(upd(7, None), now_ms());
+        let snap = snap_with(vec![court(1, None)], vec![ready_match(7, 1)], Vec::new());
+        let cfg = AppConfig {
+            btp_nur_lesen: true,
+            ..AppConfig::default()
+        };
+        engine.flush_btp_retries(&cfg, &tablet, &snap).await;
+        assert!(engine.last_btp_retry_flush.is_none(), "kein Versuch");
+        assert!(tablet.btp_retry_pending(7), "Eintrag bleibt liegen");
     }
 
     #[test]
