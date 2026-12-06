@@ -207,7 +207,9 @@ Häkchen **Automatische Feldvergabe nur für spielbereite Partien**:
 | **feste Anzahl je Halle** | Je Halle stehen immer so viele Partien gerufen bereit (ab Werk 2). |
 | **nach Restzeit der laufenden Spiele** | Je Halle so viele, wie laut Prognose in den nächsten *X* Minuten (ab Werk 10) Felder frei werden, plus Puffer (ab Werk 1). Ein freies Feld zählt als „jetzt frei" — zu Turnierbeginn wird also gleich gerufen. Wird in *X* Minuten kein Feld frei, wird nicht gerufen. |
 | **höchstens je Halle** | Obergrenze gerufener Partien (ab Werk 4). |
-<!-- pruef: /fixed_per_hall: 2,\n            horizon_minutes: 10,\n            buffer: 1,\n            cap_per_hall: 4,/ in src-tauri/src/config.rs -->
+| **Nur angesetzte Spiele automatisch rufen** | Die Automatik ruft nur Spiele, die in BTP angesetzt sind, also eine geplante Zeit haben (ab Werk aus). Spiele ohne Ansetzung überspringt sie; die ruft die Turnierleitung von Hand. |
+<!-- pruef: /fixed_per_hall: 2,\n            horizon_minutes: 10,\n            buffer: 1,\n            cap_per_hall: 4,\n            only_scheduled: false,/ in src-tauri/src/config.rs -->
+<!-- pruef: "Nur angesetzte Spiele automatisch rufen" in src/pages/SetupWizard.tsx -->
 
 - Gerufen wird in der Reihenfolge der Spielliste und in die Halle, die für
   das Spiel feststeht. Im Mehr-Hallen-Turnier ruft die Automatik keine

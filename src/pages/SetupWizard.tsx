@@ -775,6 +775,7 @@ export function SetupWizard({
   const [mpHorizon, setMpHorizon] = useState(String(mpc?.auto_call?.horizon_minutes ?? 10));
   const [mpBuffer, setMpBuffer] = useState(String(mpc?.auto_call?.buffer ?? 1));
   const [mpCap, setMpCap] = useState(String(mpc?.auto_call?.cap_per_hall ?? 4));
+  const [mpNurAngesetzt, setMpNurAngesetzt] = useState(mpc?.auto_call?.only_scheduled ?? false);
   const [mpWarn, setMpWarn] = useState(mpc?.missing_warn_enabled ?? false);
   const [mpWarnMin, setMpWarnMin] = useState(String(mpc?.missing_warn_minutes ?? 5));
   const [mpAnnounce, setMpAnnounce] = useState(mpc?.missing_announce_enabled ?? false);
@@ -1077,6 +1078,7 @@ export function SetupWizard({
             horizon_minutes: zahl(mpHorizon, 10),
             buffer: zahl(mpBuffer, 1),
             cap_per_hall: zahl(mpCap, 4, 1),
+            only_scheduled: mpNurAngesetzt,
           },
           missing_warn_enabled: mpWarn,
           missing_warn_minutes: zahl(mpWarnMin, 5, 1),
@@ -2768,6 +2770,14 @@ export function SetupWizard({
                     onChange={(e) => setMpCap(e.currentTarget.value)}
                     className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
                   />
+                </label>
+                <label className="flex w-full items-center gap-2 text-sm text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={mpNurAngesetzt}
+                    onChange={(e) => setMpNurAngesetzt(e.currentTarget.checked)}
+                  />
+                  Nur angesetzte Spiele automatisch rufen
                 </label>
                 </div>
               )}

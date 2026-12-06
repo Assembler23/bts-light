@@ -1451,6 +1451,7 @@ export interface MeetingpointConfig {
     horizon_minutes: number;
     buffer: number;
     cap_per_hall: number;
+    only_scheduled: boolean;
   };
   missing_warn_enabled: boolean;
   missing_warn_minutes: number;

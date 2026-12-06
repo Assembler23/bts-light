@@ -4,6 +4,12 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.485
+
+- **Aufruf-Automatik: nur angesetzte Spiele** – neues Häkchen „Nur angesetzte Spiele automatisch rufen“ bei
+  der Aufruf-Automatik des Meetingpoints. Ist es gesetzt, ruft die Automatik nur Spiele, die in BTP eine
+  geplante Zeit haben; Spiele ohne Ansetzung bleiben für den Aufruf von Hand. Standard: aus.
+
 ## v0.9.484
 
 - **Check-In-Kachel in der Kiosk-App** – die Kiosk-App auf den Fire-Tablets lässt jetzt genau die
