@@ -46,10 +46,16 @@ belegt kein Feld.
   eingeschaltet ist (siehe Kapitel Einstellungen).
 - Das Tablet braucht dafür **Internet** — die Seite liegt auf badhub.de,
   nicht auf dem Turnier-PC.
-- In der **Kiosk-App** fehlt die Kachel: Die App lässt das Tablet nur den
-  Turnier-PC erreichen. Für den Check-In das Tablet im normalen Browser
-  öffnen (`http://<Turnier-PC>:8088/felder`).
-- Zurück zur Feldwahl geht es mit der Zurück-Taste des Browsers.
+- In der **Kiosk-App** gibt es die Kachel ab App-Version 0.9.484 — ältere
+  Fassungen erst aktualisieren (Kapitel Kiosk-App).
+- **Zurück zur Feldwahl:** im Browser mit der Zurück-Taste, in der
+  Kiosk-App über das versteckte Menü (drei Finger zwei Sekunden halten,
+  PIN) → **Zurück zur Feldwahl**.
+<!-- pruef: "Zurück zur Feldwahl" in android/app/src/main/res/values/strings.xml -->
+- Fällt das Tablet zwischendurch auf die Feldwahl zurück (etwa nach einem
+  WLAN-Aussetzer), steht oben der Knopf **Zurück zum Check-In** — ohne PIN.
+  Nach **Zurück zur Feldwahl** aus dem Menü erscheint er nicht.
+<!-- pruef: "Zurück zum Check-In" in src-tauri/assets/lobby.html -->
 
 ## Üben am Demofeld
 

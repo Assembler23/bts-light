@@ -29,6 +29,14 @@ Hat die Suche den Turnier-PC gefunden, lädt die App
 eintragen. Die App selbst trifft keine Turnier-Entscheidungen — sie ist
 bewusst dumm und bleibt bei der Kiosk-Hülle.
 
+Die WebView folgt nur Adressen des Turnier-PCs auf Port 8088. **Einzige
+Ausnahme** (seit v0.9.484): die Hallen-Check-In-Seite auf badhub.de
+(`https://badhub.de/checkin/<GUID>/halle` und ihr Absprung `…/zeitplan`),
+damit ein Kiosk-Tablet über die Kachel **Check-In** der Feldwahl als
+Check-In-Gerät dienen kann. Dafür braucht das Hallen-WLAN Internet. Die App
+meldet der Feldwahl über `window.btsKiosk.checkin()`, dass sie das kann;
+ältere App-Fassungen zeigen die Kachel nicht.
+
 Nach einem WLAN-Aussetzer oder Ladefehler lädt die App wieder `/felder` —
 auch auf einem Tablet, das gerade eine Anzeige zeigte. Für ein am
 Meetingpoint ausgelegtes Tablet steht dann oben der Knopf **Zurück zum
@@ -179,8 +187,11 @@ von der Kiosk-PIN:
   liegt dort „Letzten Punkt zurück", nimmt das Aufsetzen einen Punkt
   zurück).
 
-Das Menü bietet vier Punkte:
+Das Menü bietet fünf Punkte:
 
+- **„Zurück zur Feldwahl"** (seit v0.9.484) lädt die Feldwahl des zuletzt
+  gefundenen Turnier-PCs neu — der Weg aus der Check-In-Seite, die selbst
+  keinen Rückweg hat.
 - **„Turnier-PC neu suchen"** stößt sofort einen neuen Suchlauf an.
 - **„Adresse von Hand eingeben"** fragt eine IP-Adresse ab, für den Fall
   eines fremden Subnetzes, das der Scan nicht findet.
@@ -375,6 +386,10 @@ Receiver und WebView sind nur dünne, ungetestete Adapter darüber.
   einer JSON-artigen Antwort reagiert, wird für diese Sitzung der Server
   des Tablets — akzeptiert, weil das Hallen-Netz physisch kontrolliert ist
   (Zutritt zur Halle statt Netzwerk-Zugangskontrolle).
+- **Check-In-Seite im Internet:** Die Ausnahme im Adressfilter gilt nur für
+  Seitenwechsel auf genau `https://badhub.de/checkin/<GUID>/halle` bzw.
+  `…/zeitplan`; was diese Seite selbst nachlädt, prüft die App nicht. Die
+  Brücke `window.btsKiosk` liefert nur einen festen Wahrheitswert.
 - **Klartext-HTTP durchgehend:** Seite, Sonde und Log-Upload sprechen alle
   unverschlüsseltes HTTP — LAN-only, genau wie der Tablet-Server selbst.
 - **PIN ist Bedienschutz, keine Sicherheitsgrenze:** Sie wird im Klartext

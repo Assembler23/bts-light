@@ -20,6 +20,7 @@ class AdressFilterTest {
         // Kein Internet, kein TLS-Port, kein fremdes Schema — das ersetzt den
         // Web-Filter von Fully PLUS.
         assertFalse(f.erlaubt("https://badhub.de/spieler/123/live"))
+        assertFalse(f.erlaubt("https://badhub.de/"))
         assertFalse(f.erlaubt("http://192.168.16.100:8443/felder"))
         assertFalse(f.erlaubt("https://192.168.16.100:8443/felder"))
         assertFalse(f.erlaubt("http://192.168.16.101:8088/felder"))
@@ -41,5 +42,33 @@ class AdressFilterTest {
         // trotz `user@` weiterhin den echten Host — ohne den expliziten
         // Userinfo-Check wäre das hier fälschlich erlaubt.
         assertFalse(f.erlaubt("http://user@192.168.16.100:8088/felder"))
+    }
+
+    private val guid = "0EA5FD86-A64F-4445-A8DE-BAE3DBF762BA"
+
+    @Test
+    fun die_hallen_check_in_seite_auf_badhub_ist_erlaubt() {
+        assertTrue(f.erlaubt("https://badhub.de/checkin/$guid/halle"))
+        assertTrue(f.erlaubt("https://badhub.de/checkin/${guid.lowercase()}/halle"))
+        assertTrue(f.erlaubt("https://badhub.de/checkin/$guid/halle#klasse=3"))
+        assertTrue(f.erlaubt("https://badhub.de/checkin/$guid/zeitplan"))
+        assertTrue(f.erlaubt("https://badhub.de:443/checkin/$guid/halle"))
+    }
+
+    @Test
+    fun rund_um_den_check_in_bleibt_alles_gesperrt() {
+        // Handy-Seite, TL-Endpunkte, Aushang, andere Wege auf badhub.
+        assertFalse(f.erlaubt("https://badhub.de/checkin/$guid"))
+        assertFalse(f.erlaubt("https://badhub.de/checkin/$guid/tl/state"))
+        assertFalse(f.erlaubt("https://badhub.de/checkin/$guid/aushang"))
+        assertFalse(f.erlaubt("https://badhub.de/checkin/$guid/halle/../../admin"))
+        assertFalse(f.erlaubt("https://badhub.de/checkin/$guid%2F..%2Fadmin/halle"))
+        assertFalse(f.erlaubt("https://badhub.de/checkin/kein-guid/halle"))
+        // Falsches Schema, fremder Host, Port, Userinfo.
+        assertFalse(f.erlaubt("http://badhub.de/checkin/$guid/halle"))
+        assertFalse(f.erlaubt("https://test.badhub.de/checkin/$guid/halle"))
+        assertFalse(f.erlaubt("https://badhub.de.example.com/checkin/$guid/halle"))
+        assertFalse(f.erlaubt("https://badhub.de:8443/checkin/$guid/halle"))
+        assertFalse(f.erlaubt("https://x@badhub.de/checkin/$guid/halle"))
     }
 }
