@@ -1494,6 +1494,15 @@ Rahmen ein und liefert die Tablet-Bedienung dazu.
   → `tafel`, die Halle bleibt), damit auf einem wieder zählenden Tablet kein
   „Zurück zum Meetingpoint" stehen bleibt. In der Cloud-Hülle (Basis
   `/bts-relay/<ns>/`) fehlt der Eintrag — dort gibt es keine Feldwahl.
+- **Check-In aus der Feldwahl** (seit v0.9.483): Ist der Hallen-Check-In
+  eingerichtet (`AppConfig::checkin_bereit`), setzt der Server beim
+  Ausliefern von `/felder` die Adresse der badhub-Hallenansicht
+  (`checkin_state::hall_url`, über `commands::checkin_hallen_url`) als
+  JSON-String in `CHECKIN_URL` ein; sonst bleibt sie leer und die Kachel
+  „Check-In" aus. Ohne PIN (die Seite ist öffentlich), löscht die
+  Meetingpoint-Marke. Ausgeblendet, wenn `window.fully` da ist (Kiosk-App,
+  Fully): deren Adressfilter ließe badhub.de nicht durch. Nur LAN-Master —
+  die Slave-Feldwahl ist eine eigene Seite.
 - **Meetingpoint aus der Feldwahl** (seit v0.9.363, Spec
   [features/meetingpoint-am-kiosk-tablet.md](features/meetingpoint-am-kiosk-tablet.md)):
   `/felder` fragt alle 15 s `GET /meetingpoint/state` (ohne `halle`; 200 =

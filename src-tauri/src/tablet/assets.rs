@@ -87,7 +87,7 @@ seiten! {
     /// Spielfolge-Anzeige (Spec spielfolge-anzeige).
     Spielfolge => "spielfolge.html", [];
     /// Felder-Lobby (`/felder`): Start-Seite fürs Zähltablett.
-    Lobby => "lobby.html", ["__TABLET_PIN__"];
+    Lobby => "lobby.html", ["__TABLET_PIN__", "__CHECKIN_URL__"];
     /// Anzeige-Hülle fürs Tablet (`/anzeige`).
     Anzeige => "anzeige.html", ["__BASE__", "__TABLET_PIN__"];
     /// Ansage-Seite im Browser (`/ansage`, Spec `ansage-im-browser`).

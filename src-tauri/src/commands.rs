@@ -1122,6 +1122,14 @@ fn checkin_zugang(cfg: &AppConfig) -> Option<(String, String, String)> {
     Some((base, cfg.badhub.password.clone(), cfg.checkin_guid()))
 }
 
+/// Adresse der badhub-Hallenansicht des Check-Ins (`…/checkin/<GUID>/halle`)
+/// — `None`, solange der Check-In nicht eingerichtet ist. Für die Kachel
+/// „Check-In" in der Feldwahl (`/felder`).
+pub(crate) fn checkin_hallen_url(cfg: &AppConfig) -> Option<String> {
+    let (base, _, uuid) = checkin_zugang(cfg)?;
+    Some(crate::badhub::checkin_state::hall_url(&base, &uuid))
+}
+
 /// Der Check-In-Stand für die Turnierleitungs-Sicht (AK-C1, C5).
 ///
 /// **Liefert nie `Err`** — auch nicht ohne Internet und nicht gegen ein
