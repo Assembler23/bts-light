@@ -1500,9 +1500,14 @@ Rahmen ein und liefert die Tablet-Bedienung dazu.
   (`checkin_state::hall_url`, über `commands::checkin_hallen_url`) als
   JSON-String in `CHECKIN_URL` ein; sonst bleibt sie leer und die Kachel
   „Check-In" aus. Ohne PIN (die Seite ist öffentlich), löscht die
-  Meetingpoint-Marke. Ausgeblendet, wenn `window.fully` da ist (Kiosk-App,
-  Fully): deren Adressfilter ließe badhub.de nicht durch. Nur LAN-Master —
-  die Slave-Feldwahl ist eine eigene Seite.
+  Meetingpoint-Marke. Mit `window.fully` (Fully, Kiosk-App) nur, wenn die
+  App `window.btsKiosk.checkin()` meldet (Kiosk-App ab v0.9.484, deren
+  Adressfilter die Check-In-Seite durchlässt). Der Tipp setzt den Merker
+  `bts.felder.checkin`; steht er, zeigt `/felder` oben den PIN-freien Knopf
+  „Zurück zum Check-In" (die Kiosk-App lädt nach jedem WLAN-Aussetzer die
+  Feldwahl). Feld-, Demo- und Meetingpoint-Tipp löschen ihn, ebenso
+  `/felder?ci=0` (Menüpunkt „Zurück zur Feldwahl" der Kiosk-App). Nur LAN-Master
+  — die Slave-Feldwahl ist eine eigene Seite.
 - **Meetingpoint aus der Feldwahl** (seit v0.9.363, Spec
   [features/meetingpoint-am-kiosk-tablet.md](features/meetingpoint-am-kiosk-tablet.md)):
   `/felder` fragt alle 15 s `GET /meetingpoint/state` (ohne `halle`; 200 =

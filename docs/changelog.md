@@ -4,6 +4,14 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.484
+
+- **Check-In-Kachel in der Kiosk-App** – die Kiosk-App auf den Fire-Tablets lässt jetzt genau die
+  badhub-Hallenansicht des Check-Ins durch; die Kachel „Check-In“ erscheint dort ab dieser App-Version.
+  Zurück zur Feldwahl über das versteckte Menü (drei Finger halten, PIN) → „Zurück zur Feldwahl“. Fällt das
+  Tablet nach einem WLAN-Aussetzer auf die Feldwahl zurück, bringt der Knopf „Zurück zum Check-In“ ohne PIN
+  wieder hin. Die Tablets brauchen die neue APK.
+
 ## v0.9.483
 
 - **Check-In-Kachel in der Feldwahl** – ist der Hallen-Check-In eingerichtet, zeigt die Feldwahl der Tablets

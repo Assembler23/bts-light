@@ -40,6 +40,7 @@ import de.badhub.btslight.tablet.kern.Wirkung
 import de.badhub.btslight.tablet.kern.Zustand
 import de.badhub.btslight.tablet.kiosk.FullyBruecke
 import de.badhub.btslight.tablet.kiosk.Kiosk
+import de.badhub.btslight.tablet.kiosk.KioskBruecke
 import de.badhub.btslight.tablet.netz.AndroidSonde
 import de.badhub.btslight.tablet.netz.Einstellungen
 import de.badhub.btslight.tablet.netz.LogUpload
@@ -75,6 +76,8 @@ class KioskActivity : AppCompatActivity() {
     private val log = LogPuffer()
     private val upload = LogUpload(log)
     private var filter: AdressFilter? = null
+    /** Turnier-PC der zuletzt geladenen Feldwahl — Ziel von „Zurück zur Feldwahl". */
+    private var lobbyIp: String? = null
     private var suchlauf: Job? = null
     private var uploadTakt: Job? = null
     private var netz: NetzBeobachter? = null
@@ -250,6 +253,7 @@ class KioskActivity : AppCompatActivity() {
             is Wirkung.Suchen -> starteSuche(w.verzoegerungMs)
             is Wirkung.LadeLobby -> {
                 filter = AdressFilter(w.ip)
+                lobbyIp = w.ip
                 log.schreibe("Lobby laden: ${w.ip}")
                 web.loadUrl("http://${w.ip}:8088/felder")
                 wartekarte.visibility = View.GONE
@@ -341,6 +345,7 @@ class KioskActivity : AppCompatActivity() {
             allowContentAccess = false
         }
         web.addJavascriptInterface(FullyBruecke(this), "fully")
+        web.addJavascriptInterface(KioskBruecke(), "btsKiosk")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val ok = filter?.erlaubt(request.url.toString()) ?: false
@@ -435,6 +440,7 @@ class KioskActivity : AppCompatActivity() {
     private fun menuZeigen() {
         log.schreibe("Menü geöffnet")
         val eintraege = arrayOf(
+            getString(R.string.menu_feldwahl),
             getString(R.string.menu_neu_suchen),
             getString(R.string.menu_adresse),
             getString(R.string.menu_pin),
@@ -442,12 +448,27 @@ class KioskActivity : AppCompatActivity() {
         )
         AlertDialog.Builder(this).setTitle(R.string.menu_titel).setItems(eintraege) { _, i ->
             when (i) {
-                0 -> verarbeite(Ereignis.Handgriff)
-                1 -> adresseAbfragen()
-                2 -> pinFestlegen(erstStart = false) { }
-                3 -> { log.schreibe("Kiosk verlassen"); Kiosk.verlassen(this, log::schreibe) }
+                0 -> zurFeldwahl()
+                1 -> verarbeite(Ereignis.Handgriff)
+                2 -> adresseAbfragen()
+                3 -> pinFestlegen(erstStart = false) { }
+                4 -> { log.schreibe("Kiosk verlassen"); Kiosk.verlassen(this, log::schreibe) }
             }
         }.setNegativeButton(R.string.abbrechen, null).show()
+    }
+
+    /**
+     * Zurück auf `/felder` desselben Turnier-PCs — der Weg aus der
+     * Check-In-Seite (badhub kennt keinen Rückweg, die Zurück-Taste ist im
+     * Kiosk gesperrt). Ohne bekannten PC: neu suchen. `?ci=0` sagt der
+     * Feldwahl, dass der Weg gewollt war — sie löscht den Merker „Zurück zum
+     * Check-In", den die badhub-Seite (fremder Ursprung) nicht erreicht.
+     */
+    private fun zurFeldwahl() {
+        val ip = lobbyIp
+        if (ip == null) { verarbeite(Ereignis.Handgriff); return }
+        log.schreibe("Zur Feldwahl: $ip")
+        web.loadUrl("http://$ip:8088/felder?ci=0")
     }
 
     private fun adresseAbfragen() {
