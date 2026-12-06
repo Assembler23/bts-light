@@ -1754,6 +1754,11 @@ pub fn auto_aufrufe(
             if m.team1.is_empty() || m.team2.is_empty() || !vergebbar(m) {
                 continue;
             }
+            // Auf Wunsch nur angesetzte Spiele; die übrigen ruft die
+            // Turnierleitung von Hand.
+            if config.meetingpoint.auto_call.only_scheduled && m.planned_time.is_none() {
+                continue;
+            }
             let keys: Vec<String> = m
                 .team1
                 .iter()
@@ -3174,6 +3179,7 @@ mod tests {
             horizon_minutes: 10,
             buffer: 1,
             cap_per_hall: 4,
+            only_scheduled: false,
         }
     }
 
@@ -3262,6 +3268,37 @@ mod tests {
             .map(|(m, _)| m)
             .collect();
         assert_eq!(ids, vec![11]);
+    }
+
+    #[test]
+    fn nur_angesetzte_spiele_ueberspringt_spiele_ohne_zeit() {
+        let mut snap = turnier(false);
+        snap.matches[0].planned_time = None;
+        snap.matches[1].planned_time = Some(202_702_050_900);
+        let erstes = snap.matches[0].id;
+        let zweites = snap.matches[1].id;
+        let t = zustand(snap);
+        let snap = t.snapshot_clone().unwrap();
+        // Schalter aus: auch das unangesetzte Spiel wird gerufen.
+        let alle: Vec<i64> = auto_aufrufe(&t, &snap, &cfg_auto_call(AutoCallMode::Fest), 0)
+            .into_iter()
+            .map(|(m, _)| m)
+            .collect();
+        assert!(alle.contains(&erstes));
+        // Schalter an: nur das angesetzte.
+        let mut cfg = cfg_auto_call(AutoCallMode::Fest);
+        cfg.meetingpoint.auto_call.only_scheduled = true;
+        let ids: Vec<i64> = auto_aufrufe(&t, &snap, &cfg, 0)
+            .into_iter()
+            .map(|(m, _)| m)
+            .collect();
+        assert!(!ids.contains(&erstes), "ohne Ansetzung nicht rufen");
+        assert!(ids.contains(&zweites));
+        assert!(snap
+            .matches
+            .iter()
+            .filter(|m| ids.contains(&m.id))
+            .all(|m| m.planned_time.is_some()));
     }
 
     #[test]

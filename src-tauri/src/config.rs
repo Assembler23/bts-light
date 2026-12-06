@@ -1121,6 +1121,9 @@ pub struct AutoCallConfig {
     pub buffer: u32,
     /// Höchstzahl aktiver Aufrufe je Halle (beide Modi).
     pub cap_per_hall: u32,
+    /// Nur Spiele rufen, die in BTP angesetzt sind (eine geplante Zeit
+    /// tragen). Spiele ohne Ansetzung bleiben für den Aufruf von Hand.
+    pub only_scheduled: bool,
 }
 
 impl Default for AutoCallConfig {
@@ -1131,6 +1134,7 @@ impl Default for AutoCallConfig {
             horizon_minutes: 10,
             buffer: 1,
             cap_per_hall: 4,
+            only_scheduled: false,
         }
     }
 }
@@ -3341,6 +3345,7 @@ mod tests {
                     horizon_minutes: 12,
                     buffer: 2,
                     cap_per_hall: 5,
+                    only_scheduled: true,
                 },
                 missing_warn_enabled: true,
                 missing_warn_minutes: 7,

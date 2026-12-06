@@ -163,7 +163,7 @@ function defaultConfig(): AppConfig {
       enabled: false,
       require_umpire: false,
       strict_auto_assign: false,
-      auto_call: { mode: "aus", fixed_per_hall: 2, horizon_minutes: 10, buffer: 1, cap_per_hall: 4 },
+      auto_call: { mode: "aus", fixed_per_hall: 2, horizon_minutes: 10, buffer: 1, cap_per_hall: 4, only_scheduled: false },
       missing_warn_enabled: false,
       missing_warn_minutes: 5,
       missing_announce_enabled: false,
