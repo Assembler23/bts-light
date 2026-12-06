@@ -34,6 +34,23 @@ und belegt kein Feld. Sie erscheint nur, wenn die Turnierleitung den
 Meetingpoint eingeschaltet hat. Siehe [Meetingpoint](meetingpoint.md).
 <!-- pruef: "PIN — antippen" in src-tauri/assets/lobby.html -->
 
+## Tablet als Check-In-Gerät
+
+Fehlt in der Halle ein Touch-Monitor für den Check-In, nimmt man ein Tablet
+(seit v0.9.483): In der Feldwahl steht dann die rote Kachel **Check-In**.
+Sie öffnet die badhub-Seite, auf der sich die Spieler selbst anmelden, und
+belegt kein Feld.
+<!-- pruef: "Check-In</div>" in src-tauri/assets/lobby.html -->
+
+- Die Kachel erscheint nur, wenn der **Hallen-Check-In** eingerichtet und
+  eingeschaltet ist (siehe Kapitel Einstellungen).
+- Das Tablet braucht dafür **Internet** — die Seite liegt auf badhub.de,
+  nicht auf dem Turnier-PC.
+- In der **Kiosk-App** fehlt die Kachel: Die App lässt das Tablet nur den
+  Turnier-PC erreichen. Für den Check-In das Tablet im normalen Browser
+  öffnen (`http://<Turnier-PC>:8088/felder`).
+- Zurück zur Feldwahl geht es mit der Zurück-Taste des Browsers.
+
 ## Üben am Demofeld
 
 Wer das Tablet erst einmal ausprobieren möchte — etwa ein Schiedsrichter

@@ -1126,17 +1126,28 @@ async fn courts_list(State(ctx): State<Arc<ServerCtx>>) -> impl IntoResponse {
 /// Rendert `lobby.html` mit der Bedien-PIN — sie schützt den Eintrag
 /// „Meetingpoint" (Spec meetingpoint-am-kiosk-tablet; Bedienschutz, keine
 /// Sicherheitsgrenze, wie am Zahnrad).
-fn render_lobby_html(pin: &str) -> String {
+///
+/// `checkin_url` ist die badhub-Hallenansicht des Check-Ins; leer, wenn der
+/// Check-In nicht eingerichtet ist — dann bleibt die Kachel „Check-In" aus.
+/// Eingesetzt als JSON-String (mit `<\/`), damit die Adresse den
+/// Skriptblock nie verlassen kann.
+fn render_lobby_html(pin: &str, checkin_url: Option<&str>) -> String {
+    let url = serde_json::to_string(checkin_url.unwrap_or(""))
+        .unwrap_or_else(|_| "\"\"".into())
+        .replace("</", "<\\/");
     assets::aktiv()
         .seite(Seite::Lobby)
         .replace("__TABLET_PIN__", pin)
+        .replace("\"__CHECKIN_URL__\"", &url)
 }
 
 async fn lobby_page(State(ctx): State<Arc<ServerCtx>>) -> impl IntoResponse {
-    let pin = bedien_pin(&ctx.app_config_arc().tablet_settings_pin);
+    let cfg = ctx.app_config_arc();
+    let pin = bedien_pin(&cfg.tablet_settings_pin);
+    let checkin = crate::commands::checkin_hallen_url(&cfg);
     (
         [(header::CACHE_CONTROL, "no-store")],
-        Html(render_lobby_html(&pin)),
+        Html(render_lobby_html(&pin, checkin.as_deref())),
     )
 }
 
@@ -9436,9 +9447,41 @@ mod tests {
     fn feldwahl_traegt_die_bedien_pin() {
         // Spec meetingpoint-am-kiosk-tablet: Der Eintrag „Meetingpoint" fragt
         // dieselbe PIN ab wie das Zahnrad.
-        let html = render_lobby_html("4711");
+        let html = render_lobby_html("4711", None);
         assert!(html.contains(r#"var PIN = "4711";"#));
         assert!(!html.contains("__TABLET_PIN__"));
+    }
+
+    #[test]
+    fn feldwahl_traegt_die_checkin_adresse_nur_wenn_eingerichtet() {
+        let ohne = render_lobby_html("4711", None);
+        assert!(ohne.contains(r#"var CHECKIN_URL = "";"#));
+        assert!(!ohne.contains("__CHECKIN_URL__"));
+
+        let url = "https://badhub.de/checkin/0f0e0d0c-0000-4000-8000-000000000001/halle";
+        let mit = render_lobby_html("4711", Some(url));
+        assert!(mit.contains(&format!(r#"var CHECKIN_URL = "{url}";"#)));
+
+        // Die Adresse kommt aus der Config — sie darf den Skriptblock nie
+        // verlassen, auch nicht mit Anführungszeichen oder `</script>`.
+        let boese = render_lobby_html("4711", Some("x\"</script><b>"));
+        assert!(boese.contains(r#"var CHECKIN_URL = "x\"<\/script><b>";"#));
+        assert!(!boese.contains("x\"</script>"));
+    }
+
+    #[test]
+    fn checkin_adresse_der_feldwahl_folgt_der_einrichtung() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(crate::commands::checkin_hallen_url(&cfg), None);
+        cfg.badhub.url = "https://badhub.de/api/liveticker/push".into();
+        cfg.checkin.tournament_uuid = "0F0E0D0C-0000-4000-8000-000000000001".into();
+        // Eingetragen, aber ausgeschaltet: keine Kachel.
+        assert_eq!(crate::commands::checkin_hallen_url(&cfg), None);
+        cfg.checkin.enabled = true;
+        assert_eq!(
+            crate::commands::checkin_hallen_url(&cfg).as_deref(),
+            Some("https://badhub.de/checkin/0F0E0D0C-0000-4000-8000-000000000001/halle"),
+        );
     }
 
     #[tokio::test]

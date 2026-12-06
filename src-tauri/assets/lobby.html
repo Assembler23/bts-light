@@ -20,6 +20,12 @@
 
   Demofeld (Spec tablet-demofeld): Kachel ganz unten, ohne PIN, führt auf
   /court/demo — ein abgekapseltes Übungsspiel, das kein Feld belegt.
+
+  Check-In (seit v0.9.483): Ist der Hallen-Check-In eingerichtet, setzt der
+  Server die Adresse der badhub-Hallenansicht ein (CHECKIN_URL) und eine
+  Kachel führt dorthin — ein Tablet wird so zum Check-In-Gerät. Ohne PIN wie
+  das Demofeld: Die Seite ist ohnehin öffentlich. In der Kiosk-App (und
+  Fully) ausgeblendet — deren Adressfilter lässt badhub.de nicht durch.
 -->
 <style>
   * { box-sizing: border-box; }
@@ -82,6 +88,12 @@
   #demo-kachel { width: 100%; max-width: 22rem; border-color: #7c3aed; background: #1a1030; }
   #demo-kachel .court { font-size: 1.3rem; }
   #demo-kachel .state { color: #c4b5fd; }
+  /* Check-In: badhub-Rot, abgesetzt von Feldern und Meetingpoint. */
+  #ci-bereich { margin-top: 1.4rem; }
+  #ci-bereich[hidden] { display: none; }
+  #ci-kachel { width: 100%; max-width: 22rem; border-color: #ef4444; background: #2a0f12; }
+  #ci-kachel .court { font-size: 1.3rem; }
+  #ci-kachel .state { color: #fca5a5; }
   #pin-modal {
     position: fixed; inset: 0; background: rgba(2, 6, 23, .92); display: flex;
     flex-direction: column; align-items: center; justify-content: center; gap: 1rem; z-index: 10;
@@ -116,6 +128,13 @@
       <div class="court">Meetingpoint</div>
       <div class="sub">Anzeige für Spieler · belegt kein Feld</div>
       <div class="state">PIN — antippen</div>
+    </button>
+  </div>
+  <div id="ci-bereich" hidden>
+    <button type="button" class="tile" id="ci-kachel">
+      <div class="court">Check-In</div>
+      <div class="sub">Spieler melden sich in der Halle an · badhub-Seite, braucht Internet · belegt kein Feld</div>
+      <div class="state">Öffnen — antippen</div>
     </button>
   </div>
   <div id="demo-bereich">
@@ -332,6 +351,18 @@
   function go(id) { markeLoeschen(); location.href = '/court/' + encodeURIComponent(id); }
   // Demofeld: ohne PIN — es lässt sich dort nichts am Turnier verstellen.
   document.getElementById('demo-kachel').addEventListener('click', function () { go('demo'); });
+
+  // Check-In: Adresse setzt der Server ein (leer = nicht eingerichtet). In
+  // der Kiosk-App/Fully (`window.fully`) bleibt die Kachel aus — deren
+  // Adressfilter verwürfe den Absprung ins Internet still.
+  var CHECKIN_URL = "__CHECKIN_URL__";
+  if (CHECKIN_URL && CHECKIN_URL.indexOf('https://') === 0 && !window.fully) {
+    document.getElementById('ci-bereich').hidden = false;
+    document.getElementById('ci-kachel').addEventListener('click', function () {
+      markeLoeschen();
+      location.href = CHECKIN_URL;
+    });
+  }
 
   function render(courts) {
     offline.classList.remove('show');

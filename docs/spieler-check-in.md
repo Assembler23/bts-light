@@ -270,6 +270,11 @@ Weitergeben per Messenger) und „Aushang (QR)" (die druckbare Aushang-Seite).
 <!-- pruef: /Zeitplan\n\s*<\/button>/ in src/pages/CheckinPanel.tsx -->
 <!-- pruef: "{}/halle" in src-tauri/src/badhub/checkin_state.rs -->
 <!-- pruef: "{}/zeitplan" in src-tauri/src/badhub/checkin_state.rs -->
+Dieselbe Hallen-Ansicht bietet die **Feldwahl** der Tablets (`/felder`,
+seit v0.9.483) als Kachel „Check-In" an — so wird ein Tablet im normalen
+Browser zum Check-In-Gerät (in der Kiosk-App ausgeblendet, siehe
+[tablet.md](tablet.md)).
+
 Die Adressen baut das **Backend**
 (`public_url`/`poster_url`/`hall_url`/`schedule_url` in der
 `checkin_state`-Antwort, Helfer in

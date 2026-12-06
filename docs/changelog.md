@@ -4,6 +4,13 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.483
+
+- **Check-In-Kachel in der Feldwahl** – ist der Hallen-Check-In eingerichtet, zeigt die Feldwahl der Tablets
+  (`/felder`) eine Kachel „Check-In“. Sie öffnet die badhub-Hallenansicht, an der sich die Spieler selbst
+  anmelden — ein Tablet ersetzt so den Touch-Monitor. Braucht Internet; in der Kiosk-App ausgeblendet, weil
+  die App nur den Turnier-PC erreicht.
+
 ## v0.9.482
 
 - **BTP nur lesen** – neuer Haken im Setup (Abschnitt BTP-Verbindung) für Turniere, in denen ein anderes
