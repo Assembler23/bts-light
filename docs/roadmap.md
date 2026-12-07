@@ -1097,6 +1097,25 @@ gilt nur für Installationen, die schon vor v0.9.6 im Einsatz waren.
 
 ## Geplant
 
+- **Repo privat stellen — erst, wenn eigene Runner auf Tilos Rechner stehen.**
+  *Status: zurückgestellt (Entscheidung Christian, 07.12.2026). Priorität:
+  mittel. Trigger: Linux- **und** Windows-Runner auf Tilos Rechner sind
+  registriert und haben je einen grünen CI-Lauf.* Ziel: Commits, Zeitpunkte,
+  PRs und Releases sind für Außenstehende nicht mehr sichtbar (was seit
+  20.05.2026 öffentlich war, bleibt in früheren Klonen und Archiven). Grund
+  für die Reihenfolge: Öffentlich sind die Actions-Minuten gratis, privat
+  wären es gemessen rund **10.600 abrechenbare Minuten pro Monat**
+  (07.11.–06.12.2026; Windows-CI allein 5.484, Windows zählt doppelt) —
+  mehr als das Dreifache des Kontokontingents. Mit Linux-VM bleiben rund
+  6.800, mit zusätzlicher Windows-VM rund 1.300 (nur Release, der wegen
+  `TAURI_SIGNING_PRIVATE_KEY` auf GitHub bleibt). Umgekehrt darf kein eigener
+  Runner an das Repo, solange es öffentlich ist (Fork-PRs). Beim Umstellen
+  mitziehen: `pi/setup-monitor.sh` wird per anonymem `curl` von
+  raw.githubusercontent.com geladen und muss über badhub.de verteilt werden;
+  das Auto-Update (`badhub.de/download/bts-light/latest.json`) ist nicht
+  betroffen. `AFFECTS`: Org-Umzug aller Repos (badhub ADR-0013, Runner-Muster
+  badhub ADR-0091).
+
 - **Linux-Variante (Entwickeln zuerst, Betreiben später).** Der Kern ist
   plattformneutral, BTP dagegen ein Windows-Programm — ein bts-light auf
   Linux spricht immer ein BTP auf einem anderen Rechner an (`btp.host` ist
