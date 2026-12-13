@@ -3,16 +3,37 @@
 Diese Seite geht die Einstellungen der Windows-App der Reihe nach durch: was
 eine Option tut, was voreingestellt ist, und ab wann eine Änderung wirkt.
 
-Die Seite ist in **sechs Bereiche** gegliedert — Turnier & Verbindung,
-Feldvergabe & Planung, Aufruf, Ansage & Meetingpoint, Schiedsrichter &
-Zähltafel, Anzeigen & Check-In, Diagnose. Die Leiste oben zeigt alle sechs
-auf einen Blick (in Kurzform, etwa „Aufruf & Ansage"), springt per Klick zum
-Bereich und bleibt beim Scrollen stehen. Dieses Kapitel folgt derselben
-Reihenfolge.
+**Wo die Einstellungen stehen (seit v0.9.487).** Unter **Einstellungen** steht
+nur noch, was das ganze Programm betrifft: Rolle dieses PCs, Liveticker-Ziel,
+Turnierlogo, Turnierquelle, BTP-Verbindung, TP-Datei, Tablet-Verbindung und
+Diagnose. Alles, was zu einer Funktion gehört, steht im **Reiter dieser
+Funktion** — Feldvergabe, Prognose, Aufruf-Timer und Meetingpoint im neuen
+Reiter **Spielbetrieb**; PIN, Zähltafelbediener, Vereine, Ballzähler und
+Behandlungspause unter **Tablets › Einstellungen**; dazu die Reiter Ansagen,
+Schiedsrichter, Monitore und Check-In. Ist eine Funktion aus, zeigt ihr Reiter
+eine kurze Erklärung und **Einschalten**.
+<!-- pruef: "Spielbetrieb" in src/components/SideNav.tsx -->
 
-Der **Speichern-Knopf klebt unten am Fenster** — er ist von jeder Stelle der
-Seite aus sichtbar, man muss zum Speichern nicht ans Ende scrollen.
-<!-- pruef: "Aufruf, Ansage & Meetingpoint" in src/pages/SetupWizard.tsx -->
+Oben unter Einstellungen findet das **Suchfeld** jede Einstellung über alle
+Reiter („Werbung", „Drucker", „PIN" …); ein Treffer öffnet den Reiter und hebt
+den Abschnitt kurz hervor. Darunter zeigt **„Neu sortiert"** für eine
+Übergangszeit, wohin die früheren Abschnitte gezogen sind.
+<!-- pruef: "Einstellung suchen, z. B. Werbung, Drucker, PIN …" in src/components/EinstellungsSuche.tsx -->
+
+**Speichern.** In den Funktions-Reitern speichert ein Häkchen oder eine Auswahl
+sofort; Zahl- und Textfelder speichert der Knopf **Speichern** des Abschnitts.
+Die Übertragung läuft dabei weiter. Jeder Abschnitt sagt unten, ab wann er
+wirkt. Ausnahme ist der **Meetingpoint**: Er speichert mit **Speichern & neu
+starten**. Unter Einstellungen startet **Speichern & neu starten** die
+Übertragung neu, wie bisher; der Knopf klebt unten am Fenster.
+<!-- pruef: "Speichern & neu starten" in src/pages/SetupWizard.tsx -->
+
+Wer einen Reiter mit ungespeicherten Eingaben verlässt, wird oben gefragt:
+**Ungespeicherte Änderungen verwerfen?**
+<!-- pruef: "Ungespeicherte Änderungen verwerfen?" in src/App.tsx -->
+
+> Dieses Kapitel ist noch nach der früheren Einstellungsseite gegliedert. Den
+> Abschnitt zu einer Option findest du in der App über die Suche.
 
 Du erreichst sie über **Einstellungen** in der linken Leiste. Es ist dieselbe
 Seite wie der Einrichtungs-Assistent beim ersten Start — nur heißt der Knopf
@@ -490,9 +511,9 @@ Bedienung in [meetingpoint.md](meetingpoint.md). Alles ist ab Werk aus.
 | **Fehlende automatisch zum Meetingpoint ansagen (einmal)** | aus, 5 Min. | eine Ansage je Partie mit den Namen der Fehlenden |
 | **Anwesenheit zusätzlich am Zähl-Tablet bestätigen lassen** | aus | Knöpfe bei der Seitenwahl am Tablet, nur Anzeige |
 | **Zusatz in der Vorbereitungs-Ansage** (Deutsch/Englisch) | „Bitte zum Meetingpoint gehen.“ / „Please proceed to the meeting point.“ | wird bei eingeschaltetem Meetingpoint ans Ende jedes Vorbereitungs-Aufrufs und der Ansage der Fehlenden gesprochen; frei änderbar, leer = kein Zusatz |
-<!-- pruef: "Zusatz in der Vorbereitungs-Ansage" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Zusatz in der Vorbereitungs-Ansage" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 <!-- pruef: "Bitte zum Meetingpoint gehen." in src-tauri/src/config.rs -->
-<!-- pruef: "Anwesenheit zusätzlich am Zähl-Tablet bestätigen lassen" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Anwesenheit zusätzlich am Zähl-Tablet bestätigen lassen" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 <!-- pruef: /missing_warn_enabled: false,\n            missing_warn_minutes: 5,/ in src-tauri/src/config.rs -->
 
 ## Bereich: Schiedsrichter & Zähltafel
@@ -517,13 +538,13 @@ Spiel hat.
 - **Abwechselnd** — eine Liste. Der erste Freie wird Schiedsrichter, der
   nächste Aufschlagrichter. Nach dem Spiel rücken beide ans Ende, sodass ein
   Paar beim nächsten Mal meist die Dienste tauscht.
-  <!-- pruef: /"Abwechselnd",/ in src/pages/SetupWizard.tsx -->
+  <!-- pruef: /"Abwechselnd",/ in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
 - **Rollenwechsel** — eine Liste. Jeder bekommt den Dienst, den er im letzten
   Spiel nicht hatte; wer zuletzt Schiedsrichter war, wird Aufschlagrichter.
-  <!-- pruef: /"Rollenwechsel",/ in src/pages/SetupWizard.tsx -->
+  <!-- pruef: /"Rollenwechsel",/ in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
 - **Getrennte Listen** — eine eigene Reihenfolge für Schiedsrichter und eine
   für Aufschlagrichter.
-  <!-- pruef: /"Getrennte Listen",/ in src/pages/SetupWizard.tsx -->
+  <!-- pruef: /"Getrennte Listen",/ in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
 
 Wer nur Schiedsrichter oder nur Aufschlagrichter machen darf, stellt man in
 der Schiedsrichter-Liste ein („SR und AR", „nur SR", „nur AR"). Die Automatik
@@ -550,9 +571,9 @@ kommt der Verlierer eines regulär beendeten Spiels in die Warteschlange.
 | **Drucken:** | bei der Feldvergabe | **bei der Feldvergabe**: sobald das Spiel auf einem Feld steht. **schon beim Aufruf in die Vorbereitung**: sobald das Spiel gerufen ist. Ausgegraut, solange der Haken darüber oder „Mit Schiedsrichtern spielen" aus ist. |
 | **Drucker** | leer = Windows-Standarddrucker | Zieldrucker für den Zettel. |
 
-<!-- pruef: "Zettel automatisch drucken" in src/pages/SetupWizard.tsx -->
-<!-- pruef: "bei der Feldvergabe" in src/pages/SetupWizard.tsx -->
-<!-- pruef: "schon beim Aufruf in die Vorbereitung" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Zettel automatisch drucken" in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
+<!-- pruef: "bei der Feldvergabe" in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
+<!-- pruef: "schon beim Aufruf in die Vorbereitung" in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
 <!-- pruef: /#\[default\]\s*#\[serde\(other\)\]\s*Feldvergabe/ in src-tauri/src/config.rs -->
 
 > **Autodruck braucht Schiedsrichter.** Gedruckt wird nur für Spiele, denen ein
@@ -595,7 +616,7 @@ Alles Folgende ist nur sichtbar, wenn der Schalter an ist.
   **Hintergrundfarbe** und ein Häkchen **Feld zeigen** (die Feldbezeichnung
   steht dann auf dem Bild). Eine Vorschau zeigt sofort, wie die Beschriftung
   auf der gewählten Farbe wirkt.
-  <!-- pruef: "In der Stream-Werbung (OBS) zeigen" in src/pages/SetupWizard.tsx -->
+  <!-- pruef: "In der Stream-Werbung (OBS) zeigen" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
   Das Häkchen **Stream** hängt nicht am Schalter „Werbung im Leerlauf
   anzeigen". Über die Cloud kommt eine Änderung nach spätestens rund einer
   Minute im Stream an.
@@ -619,13 +640,13 @@ Alles Folgende ist nur sichtbar, wenn der Schalter an ist.
   was kein Platz nutzt, verlässt den Turnier-PC gar nicht erst, auch nicht
   Richtung Tafel, Übersicht und Kombi. Nutzt ein Platz die Nation, zeigen
   Übersicht und Kombi die Flagge.
-  <!-- pruef: "Unter dem Namen" in src/pages/SetupWizard.tsx -->
+  <!-- pruef: "Unter dem Namen" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
   <!-- pruef: /name_davor: NamenDavor::Flagge/ in src-tauri/src/config.rs -->
   <!-- pruef: /name_darunter: NamenDarunter::Ohne/ in src-tauri/src/config.rs -->
 - **Stream-Einblendung: Flagge zeigen** *(voreingestellt an)* und
   **Stream-Einblendung: Verein zeigen** *(voreingestellt aus)* — nur für die
   OBS-Einblendung, unabhängig von den Plätzen am Feld-Monitor.
-  <!-- pruef: "Stream-Einblendung: Verein zeigen" in src/pages/SetupWizard.tsx -->
+  <!-- pruef: "Stream-Einblendung: Verein zeigen" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
   <!-- pruef: /stream_nations: true/ in src-tauri/src/config.rs -->
 
 Das Aussehen eines einzelnen Monitors (Standard, International, Riesen-Stand,
@@ -654,7 +675,7 @@ hinterlegt, bleibt die Zeile schlicht ohne Wappen.
 | Feld | Voreinstellung | Bedeutung |
 |---|---|---|
 | **Bälle am Tablet zählen** | aus | Zähler für die verbrauchten Bälle in der Kopfzeile des Zähl-Tablets. Die Zahl geht mit dem Ergebnis nach BTP. |
-<!-- pruef: "Bälle am Tablet zählen" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Bälle am Tablet zählen" in src/pages/einstellungen/TabletAbschnitte.tsx -->
 <!-- pruef: /pub shuttle_counter: bool/ in src-tauri/src/config.rs -->
 
 Die Tablets übernehmen die Änderung mit der **nächsten Spielzuweisung**. Ist
@@ -668,7 +689,7 @@ korrigieren" hat ein Feld **Bälle**. Wie am Tablet gezählt wird, steht in
 | Feld | Voreinstellung | Bedeutung |
 |---|---|---|
 | **Richtzeit** | 5 Minuten | Nach so vielen Minuten wird die Behandlungsuhr am Zähl-Tablet rot und zeigt „Richtzeit überschritten"; in der Turnierleitungssicht wird das Badge „Behandlung seit …" rot. Einstellbar von 1 bis 30 Minuten. |
-<!-- pruef: "Behandlungspause" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Behandlungspause" in src/pages/einstellungen/TabletAbschnitte.tsx -->
 <!-- pruef: /RICHTZEIT_STANDARD_S: u32 = 300/ in src-tauri/src/config.rs -->
 <!-- pruef: /RICHTZEIT_MIN_S: u32 = 60/ in src-tauri/src/config.rs -->
 <!-- pruef: /RICHTZEIT_MAX_S: u32 = 1800/ in src-tauri/src/config.rs -->

@@ -34,6 +34,13 @@ export const BEREICHE = [
     kapitel: ["docs/einstellungen.md", "docs/erste-schritte.md"],
   },
   {
+    // Seit Spec einstellungen-entschlacken wohnen die Einstellungs-Abschnitte
+    // der Funktionen hier — sie sind Einstellungen, kein eigener Bildschirm.
+    muster: /^src\/pages\/einstellungen\//,
+    was: "Einstellungen in den Reitern",
+    kapitel: ["docs/einstellungen.md"],
+  },
+  {
     muster: /^src-tauri\/src\/config\.rs$/,
     was: "Konfiguration (Standardwerte!)",
     kapitel: ["docs/einstellungen.md"],
@@ -64,7 +71,7 @@ export const BEREICHE = [
     kapitel: ["docs/oberflaechen.md"],
   },
   {
-    muster: /^src\/pages\/(?!SetupWizard)/,
+    muster: /^src\/pages\/(?!SetupWizard|einstellungen\/)/,
     was: "ein Bildschirm der App",
     kapitel: ["docs/oberflaechen.md"],
   },

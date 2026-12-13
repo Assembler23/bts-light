@@ -23,7 +23,7 @@ import { AushangOverlay } from "../components/AushangOverlay";
 import { SlaveDevicesPanel } from "../components/SlaveDevicesPanel";
 import { BadhubAbgleichPanel } from "../components/BadhubAbgleichPanel";
 import { StandbyPanel } from "../components/StandbyPanel";
-import type { NavView, SettingsFocus } from "../components/SideNav";
+import type { NavView } from "../components/SideNav";
 import type {
   AppConfig,
   CourtOverview,
@@ -38,7 +38,7 @@ interface Props {
   /** Live-Status – kommt von App (geteilt mit der Kopfzeile). */
   status: SyncStatus | null;
   /** Navigation in andere Bereiche (z. B. Einstellungen → Ansagen). */
-  onNavigate?: (view: NavView, focus?: SettingsFocus) => void;
+  onNavigate?: (view: NavView, abschnitt?: string) => void;
   /** Speichern der Config (für die Ansage-Halle-Schnellwahl direkt hier). */
   onConfigSaved?: (config: AppConfig) => void;
 }
@@ -524,10 +524,10 @@ export function Dashboard({ config, status, onNavigate, onConfigSaved }: Props) 
             <p className="text-sm text-amber-800">
               Ansagen sind aktuell deaktiviert.{" "}
               <button
-                onClick={() => onNavigate?.("settings", "ansagen")}
+                onClick={() => onNavigate?.("announce", "section-ansagen")}
                 className="font-medium underline underline-offset-2 hover:text-amber-900"
               >
-                In den Einstellungen aktivieren
+                Im Reiter Ansagen einschalten
               </button>
             </p>
           )}
@@ -626,7 +626,7 @@ export function Dashboard({ config, status, onNavigate, onConfigSaved }: Props) 
             {tpHindernis && (
               <button
                 type="button"
-                onClick={() => onNavigate?.("settings", "tp-datei")}
+                onClick={() => onNavigate?.("settings", "section-tp-datei")}
                 className="text-xs text-blue-700 underline-offset-2 hover:underline"
               >
                 {tpHindernis}
@@ -652,7 +652,7 @@ export function Dashboard({ config, status, onNavigate, onConfigSaved }: Props) 
               {tpAutoZeile.warnung && (
                 <button
                   type="button"
-                  onClick={() => onNavigate?.("settings", "tp-datei")}
+                  onClick={() => onNavigate?.("settings", "section-tp-datei")}
                   className="text-xs text-blue-700 underline-offset-2 hover:underline"
                 >
                   im Setup prüfen

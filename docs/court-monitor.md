@@ -968,7 +968,7 @@ Hallennetz bzw. die Cloud.
   Stream darf also Flaggen zeigen, auch wenn der Monitor Vereinslogos zeigt.
   Was hier aus ist, verlässt den Turnier-PC bzw. das Relay Richtung Stream gar
   nicht erst.
-  <!-- pruef: "Stream-Einblendung: Flagge zeigen" in src/pages/SetupWizard.tsx -->
+  <!-- pruef: "Stream-Einblendung: Flagge zeigen" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
   <!-- pruef: /stream_nations: true/ in src-tauri/src/config.rs -->
   <!-- pruef: /stream_clubs: false/ in src-tauri/src/config.rs -->
 - `&nation=0`, `&verein=0`, `&logo=0` blenden Flagge, Verein bzw.
@@ -1000,7 +1000,7 @@ Quelle; Größe und Lage legt man in OBS fest.
 Häkchen bleibt die Ebene leer — ein Hallen-Sponsor kommt also nicht von
 allein in die Übertragung. Der Schalter „Werbung im Leerlauf anzeigen" wirkt
 hier nicht. Die Reihenfolge ist die der Werbebilder im Setup.
-<!-- pruef: "In der Stream-Werbung (OBS) zeigen" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "In der Stream-Werbung (OBS) zeigen" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
 
 **Adresse zusammenbauen:** Im Court-Monitor-Panel (**Monitore**) steht unter
 der Stream-Einblendung der Abschnitt **Stream-Werbung (OBS)**. Dort wählt man
@@ -1049,13 +1049,13 @@ Spielernamen:
 - **Vor dem Namen:** *Nation (Flagge)*, *Vereinslogo* oder *ohne* —
   *voreingestellt Nation (Flagge)*, so wie die Monitore die Flagge schon
   immer gezeigt haben.
-  <!-- pruef: "Vor dem Namen" in src/pages/SetupWizard.tsx -->
-  <!-- pruef: "Vereinslogo" in src/pages/SetupWizard.tsx -->
+  <!-- pruef: "Vor dem Namen" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
+  <!-- pruef: "Vereinslogo" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
   <!-- pruef: /name_davor: NamenDavor::Flagge/ in src-tauri/src/config.rs -->
 - **Unter dem Namen:** *Vereinsname*, *Nation (Text)* (das Kürzel, z. B.
   „GER") oder *ohne* — *voreingestellt ohne*.
-  <!-- pruef: "Unter dem Namen" in src/pages/SetupWizard.tsx -->
-  <!-- pruef: "Nation (Text)" in src/pages/SetupWizard.tsx -->
+  <!-- pruef: "Unter dem Namen" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
+  <!-- pruef: "Nation (Text)" in src/pages/einstellungen/MonitorAbschnitt.tsx -->
   <!-- pruef: /name_darunter: NamenDarunter::Ohne/ in src-tauri/src/config.rs -->
 
 Die **Anordnung** gilt am Feld-Monitor. Zugleich entscheiden die Plätze,

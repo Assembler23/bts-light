@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { publishFreetext, saveConfig, tabletOverview } from "../api";
 import { AnnounceSettings } from "../components/AnnounceSettings";
+import { Einschaltseite } from "../components/Einschaltseite";
+import { useTeilSpeichern } from "./einstellungen/teilSpeichern";
 import { AnsageSeitenPanel } from "../components/AnsageSeitenPanel";
 import { CallTimerBadge } from "../components/CallTimerBadge";
 import { announceCourt } from "../io/announceCourt";
@@ -260,6 +262,41 @@ export function AnnouncePage({
   const blockSaved =
     freeText.trim() !== "" && savedBlocks.includes(freeText.trim());
 
+  // Einschalter des Ansage-Moduls (Spec einstellungen-entschlacken): früher
+  // ein Häkchen auf der Einstellungsseite, jetzt oben im eigenen Reiter.
+  const schalter = useTeilSpeichern(onConfigSaved);
+  const einschalt = (
+    <Einschaltseite
+      id="section-ansagen"
+      an={announce.enabled}
+      titel="Ansagen"
+      erklaerung={
+        <>
+          Das ganze Ansage-Modul: sagt jedes Spiel an, das in BTP auf ein Feld
+          gezogen wird (Gong, Feld, Disziplin, Paarung). Ist es aus, gibt es
+          keine Ansagen (auch keine Freitext-Ansagen).
+        </>
+      }
+      anText="Feld-Ansagen laufen. Stimme, Sprache und Gong stellst du unten ein."
+      laeuft={schalter.lage.art === "laeuft"}
+      fehler={schalter.lage.art === "fehler" ? schalter.lage.text : undefined}
+      onSchalten={(an) =>
+        void schalter.speichern([{ abschnitt: "schalter", funktion: "ansagen", an }])
+      }
+    />
+  );
+
+  if (!announce.enabled) {
+    return (
+      <main className="mx-auto flex min-h-full max-w-2xl flex-col gap-5 p-6 text-slate-800">
+        <header>
+          <h1 className="text-2xl font-semibold leading-tight">Ansagen</h1>
+        </header>
+        {einschalt}
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex min-h-full max-w-2xl flex-col gap-5 p-6 text-slate-800">
       <header>
@@ -269,6 +306,7 @@ export function AnnouncePage({
           unten ein.
         </p>
       </header>
+      {einschalt}
 
       <button
         onClick={() =>

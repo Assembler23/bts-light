@@ -15,23 +15,26 @@ Es sind drei Welten:
 
 ## Die Windows-App
 
-Die linke Leiste, von oben nach unten. Ein Menüpunkt kann **ausgegraut** sein,
-solange die zugehörige Funktion abgeschaltet ist — ein Klick darauf springt
-dann in die Einstellungen an die richtige Stelle, statt eine leere Seite zu
-zeigen.
+Die linke Leiste, von oben nach unten. Jeder Menüpunkt ist immer klickbar
+(seit v0.9.487). Ist die zugehörige Funktion aus, trägt er die kleine Marke
+**aus**; der Reiter zeigt dann eine kurze Erklärung und den Knopf
+**Einschalten**. Danach erscheinen dort Bedienung und Einstellungen der
+Funktion. Ausschalten geht an derselben Stelle.
+<!-- pruef: "Einschalten" in src/components/Einschaltseite.tsx -->
 
-| Menüpunkt | Wofür | Ausgegraut, wenn |
+| Menüpunkt | Wofür | Marke „aus", wenn |
 |---|---|---|
 | **Status** | Die Startseite: Läuft die Übertragung? Wie weit ist das Turnier? Sind alle Felder mit Geräten versorgt? Von hier aus lassen sich die Anzeigen im Browser öffnen, der Aushang drucken und die [Turnierdatei an badhub senden](tp-datei-upload.md). | nie |
+| **Spielbetrieb** | Wie Spiele aufs Feld kommen: automatische Feldvergabe, Disziplinen je Halle, Startzeit-Prognose, Aufruf-Timer und Meetingpoint. Früher unter Einstellungen. | nie |
 | **Spielübersicht** | Das Arbeitspferd der Feldvergabe: oben die spielbereiten Spiele, darunter die Felder mit Ampel — grün frei, gelb belegt, **rot gesperrt**. Spiele zuweisen, Felder freigeben und sperren. Oben rechts öffnet **Turnierleitung öffnen** die [Turnierleitungs-Oberfläche](turnierleitung-web.md#am-turnier-pc-selbst-ein-klick-seit-v09430) im Browser dieses PCs. | nie |
-| **Tablets** | Drei Reiter: **Übersicht** (welches Tablet hängt an welchem Feld, mit Akkustand), **In Vorbereitung** (gerufene Spiele), **QR-Codes** zum Einrichten der Geräte — die Adresse daneben ist ein Link und öffnet den Spielzettel im Browser des Turnier-PCs; bei eingeschaltetem Meetingpoint steht dort auch die Adresse der [Meetingpoint-Seite](meetingpoint.md) je Halle. | nie |
-| **Turnierleitung** | Hier entstehen die Zugänge für die Turnierleitungs-Oberfläche: Gerät koppeln, QR-Code zeigen, Zugang wieder entziehen. Für den Turnier-PC selbst braucht es das nicht — dafür gibt es den Knopf in der Kopfzeile. | nie — hier schaltet man sie schließlich ein |
-| **Check-In** | Wer ist da, wer fehlt — je Klasse, gesetzte Meldungen mit ihrem Setzplatz (`[1]`). Von Hand einchecken oder zurücksetzen, Fehlende ausrufen lassen, Hallen-Ansicht, Zeitplan, Check-In-Seite und QR-Aushang öffnen. | Check-In aus **oder** Turnier-Kennung fehlt |
-| **Schiedsrichter** | Einsatzplanung: Reihenfolge (bei „Getrennte Listen" je eine für SR und AR), Rolle je Person („SR und AR", „nur SR", „nur AR"), Vorschau „als Nächstes SR/AR", Pausen, Sperrlisten, feldweise Schalter. Die Stammliste kommt aus BTP. | „Mit Schiedsrichtern spielen" aus |
+| **Tablets** | Vier Reiter: **Übersicht** (welches Tablet hängt an welchem Feld, mit Akkustand), **In Vorbereitung** (gerufene Spiele), **QR-Codes** zum Einrichten der Geräte — die Adresse daneben ist ein Link und öffnet den Spielzettel im Browser des Turnier-PCs; bei eingeschaltetem Meetingpoint steht dort auch die Adresse der [Meetingpoint-Seite](meetingpoint.md) je Halle — und **Einstellungen** (PIN, Zähltafelbediener, Vereine, Ballzähler, Behandlungspause). | nie |
+| **Turnierleitung** | Hier entstehen die Zugänge für die Turnierleitungs-Oberfläche: Gerät koppeln, QR-Code zeigen, Zugang wieder entziehen. Für den Turnier-PC selbst braucht es das nicht — dafür gibt es den Knopf in der Kopfzeile. | Oberfläche aus |
+| **Check-In** | Wer ist da, wer fehlt — je Klasse, gesetzte Meldungen mit ihrem Setzplatz (`[1]`). Von Hand einchecken oder zurücksetzen, Fehlende ausrufen lassen, Hallen-Ansicht, Zeitplan, Check-In-Seite und QR-Aushang öffnen. Ohne Turnier-Kennung lässt sich der Check-In nicht einschalten; der Reiter springt dann zu Einstellungen › Liveticker-Ziel. | Check-In aus **oder** Turnier-Kennung fehlt |
+| **Schiedsrichter** | Einsatzplanung: Reihenfolge (bei „Getrennte Listen" je eine für SR und AR), Rolle je Person („SR und AR", „nur SR", „nur AR"), Vorschau „als Nächstes SR/AR", Pausen, Sperrlisten, feldweise Schalter, Rotation. Die Stammliste kommt aus BTP. Der Abschnitt **Schiedsrichterzettel** (Drucker, Autodruck) steht auch bei ausgeschaltetem Schiedsrichter-Betrieb da. | Schiedsrichter-Betrieb aus |
 | **Ansagen** | Feld von Hand ansagen, Freitext sprechen, gespeicherte Ansagen, Verlauf mit „Erneut abspielen" — und alle Detail-Einstellungen zu Stimme und Tempo. Unter dem Test-Knopf steht, worüber die Ansage läuft („Ausgabe: Windows-Standard (…)"), und **Ansage über:** wählt ein festes Gerät für diesen PC, siehe [Ausgabegerät](announcements.md#ausgabegerät-seit-v09318). | Ansagen aus |
-| **Monitore** | Die Geräteverwaltung für Fernseher und Pis: **welches Gerät zeigt was**. Siehe unten. | Court-Monitor aus |
-| **Siegerehrung** | Steuert, welche Disziplin der Sieger-Monitor gerade zeigt. Bewusst ohne Rotation, damit das Publikum das Podium fotografieren kann. | Court-Monitor aus |
-| **Einstellungen** | Derselbe Bildschirm wie der Einrichtungs-Assistent. Siehe [Einstellungen](einstellungen.md). | nie |
+| **Monitore** | Die Geräteverwaltung für Fernseher und Pis: **welches Gerät zeigt was**. Siehe unten. Am Ende der Seite die Einstellungen der Feld-Monitore (Werbebilder, Anzeige, „Vor/Unter dem Namen"). | Monitore aus |
+| **Siegerehrung** | Steuert, welche Disziplin der Sieger-Monitor gerade zeigt. Bewusst ohne Rotation, damit das Publikum das Podium fotografieren kann. Monitore und Siegerehrung teilen sich einen Einschalter. | Monitore aus |
+| **Einstellungen** | Was das ganze Programm betrifft: Rolle dieses PCs, Liveticker-Ziel, Turnierlogo, Turnierquelle, BTP-Verbindung, TP-Datei, Tablet-Verbindung, Diagnose. Oben das **Suchfeld**, das jede Einstellung in allen Reitern findet. Siehe [Einstellungen](einstellungen.md). | nie |
 | **Wartung** | Update prüfen, Logs öffnen, Version und Seiten-Stand ablesen, Geräte-Seiten zurücksetzen, zur vorigen App-Fassung zurückwechseln, Identität umziehen. | nie |
 
 Über allem liegt eine **Kopfzeile** mit dem Start-/Stopp-Knopf und vier

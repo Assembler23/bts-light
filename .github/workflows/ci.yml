@@ -552,6 +552,16 @@ jobs:
       - name: Umschalter Produktiv-Test (JS)
         run: node scripts/test-badhub-ziel.mjs
 
+      # Suchindex der Einstellungen (Spec einstellungen-entschlacken, E3):
+      # Jeder Treffer muss auf einen Abschnitt zeigen, jeder Abschnitt
+      # gefunden werden, und die alten Ueberschriften bleiben auffindbar.
+      - name: Suchindex der Einstellungen (JS)
+        run: node scripts/test-einstellungs-index.mjs
+
+      # Umrechnungen der Einstellungs-Formulare (Richtzeit, PIN, Zahlen).
+      - name: Einstellungs-Formulare (JS)
+        run: node scripts/test-einstellung-teile.mjs
+
       # &g=<GUID> an den Online-Monitor-Links (ADR 0054). Fehlt der Anhang,
       # zeigt der Link auf den Verbandsstand statt aufs richtige Kind-Turnier.
       - name: Turnier-GUID an Live-Links (JS)

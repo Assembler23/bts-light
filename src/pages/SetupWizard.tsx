@@ -3,53 +3,37 @@ import {
   Check,
   Cloud,
   Database,
-  Gavel,
   Image,
   Info,
   KeyRound,
-  LayoutGrid,
   type LucideIcon,
-  Monitor,
-  Printer,
   Server,
   Stethoscope,
   Target,
-  Timer,
   Trash2,
   Users,
-  Volume2,
   Wifi,
   X,
-  MapPin,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  addCourtAd,
   badhubKoppeln,
   punktspielKoppeln,
   badhubSlaveSchluesselSetzen,
-  listCourtAds,
   readTournamentLogo,
-  removeCourtAd,
-  setCourtAdBar,
-  setCourtAdStream,
-  setCourtAdStyle,
-  setCourtAdLabel,
-  saveConfig,
+  configTeileSetzen,
   startSync,
   stopSync,
   pairingCode,
-  printerList,
   resolvePairingCode,
-  tabletOverview,
   testBtp,
-  tournamentDraws,
   tpDateiFinden,
   tpFileCheck,
 } from "../api";
 import { tpInfoText, tpSucheText, tpWahl } from "../io/tpWahl.mjs";
 import { CopyBadgeButton } from "../components/CopyBadgeButton";
-import { MonitorPreview } from "../components/MonitorPreview";
+import { EinstellungsSuche, Wegweiser } from "../components/EinstellungsSuche";
+import type { NavView } from "../components/SideNav";
 import {
   badhubUrlFuer,
   badhubZielFuer,
@@ -63,21 +47,14 @@ import {
   shortTournamentGuid,
 } from "../tournamentGuid";
 import type {
-  RotationMode,
+  GlobalTeil,
   AppConfig,
   BadhubKopplung,
   PunktspielConfig,
   PunktspielKopplung,
   BadhubTurnierConfig,
   QuelleArt,
-  AutoCallMode,
   ConnectionMode,
-  CourtAd,
-  DisciplineHallRule,
-  DrawInfo,
-  NamenDarunter,
-  NamenDavor,
-  PrintTrigger,
   TpFileInfo,
 } from "../types";
 
@@ -87,9 +64,8 @@ interface Props {
   /** "wizard" = Erst-Einrichtung (Vollbild, „Speichern & starten").
    *  "settings" = jederzeit erreichbare Einstellungen-Seite. */
   mode?: "wizard" | "settings";
-  /** Abschnitt, zu dem beim Öffnen gescrollt wird (Sprung aus einem
-   *  ausgegrauten Menüpunkt der Seitenleiste). */
-  focus?: "ansagen" | "court-monitor" | "check-in" | "schiedsrichter" | "tp-datei";
+  /** Reiterwechsel für Suche und Wegweiser (nur in den Einstellungen). */
+  onNavigate?: (view: NavView, abschnitt?: string) => void;
 }
 
 type TestState =
@@ -98,64 +74,19 @@ type TestState =
   | { kind: "ok"; tournament: string }
   | { kind: "error"; message: string };
 
-/** Vorgaben des Meetingpoint-Zusatzes (wie `config.rs` `MP_ANSAGE_*`). */
-const MP_ANSAGE_DE = "Bitte zum Meetingpoint gehen.";
-const MP_ANSAGE_EN = "Please proceed to the meeting point.";
 const MANUAL = "manual";
 
-/** Die Gruppen der Einstellungsseite — Reihenfolge = Reihenfolge auf der
- *  Seite. Die Abschnitte darin behalten ihre `section-*`-Sprungziele. */
+/** Die Gruppen der Einstellungsseite — seit Spec einstellungen-entschlacken
+ *  nur noch, was das ganze Programm betrifft. Alles zu einer Funktion steht
+ *  im Reiter der Funktion; die Suche oben findet es. */
 const EINSTELLUNGS_GRUPPEN: {
   id: string;
   titel: string;
-  /** Kurzform für die Sprungleiste — sechs Knöpfe passen so ohne Scrollen. */
-  kurz: string;
   beschreibung: string;
 }[] = [
-  { id: "grundlagen", kurz: "Verbindung", titel: "Turnier & Verbindung", beschreibung: "Liveticker, BTP, badhub und wie die Tablets den Turnier-PC erreichen." },
-  { id: "feldvergabe", kurz: "Feldvergabe", titel: "Feldvergabe & Planung", beschreibung: "Wie Spiele aufs Feld kommen und wann sie voraussichtlich starten." },
-  { id: "aufruf", kurz: "Aufruf & Ansage", titel: "Aufruf, Ansage & Meetingpoint", beschreibung: "Was in der Halle gesprochen wird und wie Spieler zum Feld finden." },
-  { id: "personal", kurz: "SR & Zähltafel", titel: "Schiedsrichter & Zähltafel", beschreibung: "Wer pfeift, wer zählt und welche Zettel gedruckt werden." },
-  { id: "anzeigen", kurz: "Anzeigen & Check-In", titel: "Anzeigen & Check-In", beschreibung: "Monitore, Vereinsnamen und die Anmeldung in der Halle." },
-  { id: "diagnose", kurz: "Diagnose", titel: "Diagnose", beschreibung: "Fehlerberichte an badhub." },
+  { id: "grundlagen", titel: "Turnier & Verbindung", beschreibung: "Rolle dieses PCs, Liveticker, Turnierquelle, BTP und wie die Tablets den Turnier-PC erreichen." },
+  { id: "diagnose", titel: "Diagnose", beschreibung: "Fehlerberichte an badhub." },
 ];
-
-/** Sprungleiste oben: je Gruppe ein Knopf, bleibt beim Scrollen stehen.
- *  Knöpfe statt `#`-Links, damit die Adresse der App unberührt bleibt. */
-function EinstellungsNavigation({
-  gruppen,
-}: {
-  gruppen: { id: string; kurz: string; titel: string }[];
-}) {
-  return (
-    <nav
-      aria-label="Bereiche der Einstellungen"
-      // Festes Raster (3 × 2) statt waagerechtem Scrollen: Alle Bereiche sind
-      // auf einen Blick da, und die Leiste ist immer gleich hoch — darauf
-      // ist `scroll-mt-24` der Sprungziele abgestimmt.
-      className="sticky top-0 z-10 -mx-6 grid grid-cols-3 gap-1.5 border-b border-slate-200
-                 bg-white/95 px-6 py-2 backdrop-blur"
-    >
-      {gruppen.map((g) => (
-        <button
-          key={g.id}
-          type="button"
-          title={g.titel}
-          onClick={() =>
-            document
-              .getElementById(`gruppe-${g.id}`)
-              ?.scrollIntoView({ behavior: "smooth", block: "start" })
-          }
-          className="truncate rounded-full border border-slate-200 bg-white px-2 py-1 text-xs
-                     font-medium text-slate-600 transition-colors hover:border-slate-300
-                     hover:bg-slate-100"
-        >
-          {g.kurz}
-        </button>
-      ))}
-    </nav>
-  );
-}
 
 /** Eine Gruppe der Einstellungsseite: Überschrift, ein Satz, worum es geht,
  *  und darunter ihre Abschnitte, durch Linien getrennt. */
@@ -315,38 +246,11 @@ function Field(props: {
   );
 }
 
-/** Schriftfarbe für die **Vorschau** der Werbe-Hintergrundfarbe.
- *
- *  Bewusst ein Spiegel von `tablet/monitor.rs::schriftfarbe` (relative
- *  Luminanz nach WCAG) und keine zweite Wahrheit: Was die Anzeigen wirklich
- *  bekommen, rechnet der Host und schickt es mit (ADR 0041). Hier geht es nur
- *  darum, dass die Vorschau im Einrichtungsfenster nicht lügt.
- */
-function adSchriftfarbe(bg: string): string {
-  if (!/^#[0-9a-f]{6}$/.test(bg)) return "#ffffff";
-  const kanal = (i: number) => {
-    const roh = parseInt(bg.slice(i, i + 2), 16) / 255;
-    return roh <= 0.04045 ? roh / 12.92 : Math.pow((roh + 0.055) / 1.055, 2.4);
-  };
-  const luminanz = 0.2126 * kanal(1) + 0.7152 * kanal(3) + 0.0722 * kanal(5);
-  return luminanz > 0.179 ? "#111111" : "#ffffff";
-}
-
-
-/** Richtzeit-Feld (Minuten, Text) → Sekunden fürs Speichern: leer oder keine
- *  Zahl → Standard 5 min, sonst auf 1–30 min geklemmt — wie der Hinweis am
- *  Feld es ankündigt (eine 0 wird also 1 min, nicht 5). */
-function richtzeitSekunden(feld: string): number {
-  const n = Number(feld);
-  const min = feld.trim() === "" || !Number.isFinite(n) ? 5 : Math.round(n);
-  return Math.min(30, Math.max(1, min)) * 60;
-}
-
 export function SetupWizard({
   initialConfig,
   onDone,
   mode = "wizard",
-  focus,
+  onNavigate,
 }: Props) {
   const isSettings = mode === "settings";
   // Vorauswahl des Verbands aus der gespeicherten Config ableiten – damit die
@@ -429,9 +333,6 @@ export function SetupWizard({
   );
   const [logoError, setLogoError] = useState("");
   const [uploadLogs, setUploadLogs] = useState(initialConfig.upload_logs);
-  const [tabletPin, setTabletPin] = useState(
-    initialConfig.tablet_settings_pin ?? "0000",
-  );
   // LAN und Cloud sind unabhängig schaltbar – aus dem gespeicherten
   // connection_mode abgeleitet ("lan+cloud" → beide an).
   const [lanEnabled, setLanEnabled] = useState(
@@ -712,187 +613,10 @@ export function SetupWizard({
         setRedeem({ kind: "err", msg: String(e) });
       });
   }
-  // Ansage-Modul: hier nur an/aus. Alle Detail-Einstellungen (Stimmen, Azure,
-  // Halle, Aussprache …) liegen auf der Ansagen-Seite (AnnounceSettings).
-  const [annEnabled, setAnnEnabled] = useState(initialConfig.announce.enabled);
-  // Robustheit: ändert sich die Config von außen (z. B. Speichern auf der
-  // Ansagen-Seite), den Schalter nachziehen — sonst könnte ein späteres
-  // Speichern hier einen veralteten Stand zurückschreiben.
-  useEffect(() => {
-    setAnnEnabled(initialConfig.announce.enabled);
-  }, [initialConfig.announce.enabled]);
-  // Aufruf-Timer (1./2./3. Aufruf) – Schwellen in Minuten.
-  const ct = initialConfig.call_timer;
-  const [ctEnabled, setCtEnabled] = useState(ct?.enabled ?? false);
-  const [ctSecond, setCtSecond] = useState(
-    String(ct?.second_call_minutes ?? 2),
-  );
-  const [ctThird, setCtThird] = useState(String(ct?.third_call_minutes ?? 4));
-  // Schwelle für die rote Feldkachel auf der Turnierleitungs-Seite.
-  const [ctNotStarted, setCtNotStarted] = useState(
-    String(ct?.not_started_minutes ?? 5),
-  );
-  // Startzeit-Prognose (Spec spielzeiten-prognose): Anzeige in TL-Web +
-  // Startwert, solange noch keine Spielzeiten gemessen sind.
-  const pred = initialConfig.prediction;
-  const [predEnabled, setPredEnabled] = useState(pred?.enabled ?? true);
-  const [predDefault, setPredDefault] = useState(
-    String(pred?.default_duration_mins ?? 25),
-  );
-  // Zähltafelbediener-Verwaltung (ADR 0007): Verlierer-Warteschlange führen.
-  const [skEnabled, setSkEnabled] = useState(
-    initialConfig.scorekeeper?.enabled ?? false,
-  );
-  // Zettel-Druck (Spec schiedsrichterzettel-autodruck): Autodruck bei der
-  // Feldvergabe und der Zieldrucker. Leerer Name = Windows-Standarddrucker.
-  const [printAuto, setPrintAuto] = useState(
-    initialConfig.print?.auto_enabled ?? false,
-  );
-  // Druckzeitpunkt (Spec zettel-druck-bei-aufruf): ohne Angabe Feldvergabe.
-  const [printTrigger, setPrintTrigger] = useState<PrintTrigger>(
-    initialConfig.print?.trigger === "aufruf" ? "aufruf" : "feldvergabe",
-  );
-  const [printerName, setPrinterName] = useState(
-    initialConfig.print?.printer_name ?? "",
-  );
-  const [printers, setPrinters] = useState<string[]>([]);
-  const [printProbe, setPrintProbe] = useState<string | null>(null);
-  // Schiedsrichtermanagement: globale Schalter (Details in der Spielübersicht).
-  const off = initialConfig.officials;
-  const [offEnabled, setOffEnabled] = useState(off?.enabled ?? false);
-  const [offRotationSr, setOffRotationSr] = useState(off?.rotation_sr ?? false);
-  const [offRotationAr, setOffRotationAr] = useState(off?.rotation_ar ?? false);
-  const [offRotationMode, setOffRotationMode] = useState<RotationMode>(
-    off?.rotation_mode ?? "abwechselnd",
-  );
-  // Meetingpoint (Spec meetingpoint-spielbereit): alles standardmäßig aus.
-  const mpc = initialConfig.meetingpoint;
-  const [mpEnabled, setMpEnabled] = useState(mpc?.enabled ?? false);
-  const [mpRequireUmpire, setMpRequireUmpire] = useState(mpc?.require_umpire ?? false);
-  const [mpStrict, setMpStrict] = useState(mpc?.strict_auto_assign ?? false);
-  const [mpMode, setMpMode] = useState<AutoCallMode>(mpc?.auto_call?.mode ?? "aus");
-  const [mpFixed, setMpFixed] = useState(String(mpc?.auto_call?.fixed_per_hall ?? 2));
-  const [mpHorizon, setMpHorizon] = useState(String(mpc?.auto_call?.horizon_minutes ?? 10));
-  const [mpBuffer, setMpBuffer] = useState(String(mpc?.auto_call?.buffer ?? 1));
-  const [mpCap, setMpCap] = useState(String(mpc?.auto_call?.cap_per_hall ?? 4));
-  const [mpNurAngesetzt, setMpNurAngesetzt] = useState(mpc?.auto_call?.only_scheduled ?? false);
-  const [mpWarn, setMpWarn] = useState(mpc?.missing_warn_enabled ?? false);
-  const [mpWarnMin, setMpWarnMin] = useState(String(mpc?.missing_warn_minutes ?? 5));
-  const [mpAnnounce, setMpAnnounce] = useState(mpc?.missing_announce_enabled ?? false);
-  const [mpAnnounceMin, setMpAnnounceMin] = useState(String(mpc?.missing_announce_minutes ?? 5));
-  const [mpFieldCheck, setMpFieldCheck] = useState(mpc?.field_check_enabled ?? false);
-  const [mpTextDe, setMpTextDe] = useState(mpc?.announce_text_de ?? MP_ANSAGE_DE);
-  const [mpTextEn, setMpTextEn] = useState(mpc?.announce_text_en ?? MP_ANSAGE_EN);
-  // Automatische Feldvergabe.
-  const aa = initialConfig.auto_assign;
-  const [aaEnabled, setAaEnabled] = useState(aa?.enabled ?? false);
-  const [aaWait, setAaWait] = useState(String(aa?.wait_minutes ?? 1));
-  const [aaPause, setAaPause] = useState(String(aa?.pause_minutes ?? 0));
-  const [aaActiveHall, setAaActiveHall] = useState(aa?.active_hall ?? "");
-  // Hallen-Check-In (ADR 0009): Spieler bestätigen ihre Anwesenheit selbst.
-  const ci = initialConfig.checkin;
-  const [ciEnabled, setCiEnabled] = useState(ci?.enabled ?? false);
-  const [ciMissingMax, setCiMissingMax] = useState(
-    String(ci?.missing_names_max ?? 8),
-  );
-  const cm = initialConfig.court_monitor;
-  const [cmEnabled, setCmEnabled] = useState(cm.enabled);
-  const [cmInterval, setCmInterval] = useState(cm.ad_interval_s);
-  const [cmDiscipline, setCmDiscipline] = useState(cm.show_discipline);
-  const [cmRound, setCmRound] = useState(cm.show_round);
-  const [cmMatchNumber, setCmMatchNumber] = useState(cm.show_match_number);
-  const [cmTimer, setCmTimer] = useState(cm.show_timer);
-  const [cmMatchClock, setCmMatchClock] = useState(cm.show_match_clock);
-  const [cmAds, setCmAds] = useState(cm.show_ads);
-  // Plätze vor/unter dem Namen (ADR 0070). `??`: Eine Config von vor den
-  // Plätzen zeigt die Flaggen weiter.
-  const [cmDavor, setCmDavor] = useState<NamenDavor>(cm.name_davor ?? "flagge");
-  const [cmDarunter, setCmDarunter] = useState<NamenDarunter>(
-    cm.name_darunter ?? "ohne",
-  );
-  // Stream-Einblendung: eigene Schalter, unabhängig von den Plätzen.
-  const [cmStreamNation, setCmStreamNation] = useState(cm.stream_nations ?? true);
-  const [cmStreamVerein, setCmStreamVerein] = useState(cm.stream_clubs ?? false);
-  // Turnierweite Vereins-Anzeige (TL-Web + Tablet). Zentral, nicht je Gerät.
-  const disp = initialConfig.display ?? {
-    show_club_names: false,
-    show_club_logos: false,
-  };
-  const [showClubNames, setShowClubNames] = useState(disp.show_club_names);
-  const [showClubLogos, setShowClubLogos] = useState(disp.show_club_logos);
-  // Ballzähler am Zähl-Tablet (Spec tablet-ballzaehler). Standard aus.
-  const [shuttleCounter, setShuttleCounter] = useState(
-    initialConfig.shuttle_counter ?? false,
-  );
-  // Richtzeit der Behandlungspause (Spec verletzungsunterbrechung): im Feld
-  // in Minuten, gespeichert in Sekunden. Der Rust-Kern klemmt auf 1–30 min.
-  const [richtzeitMin, setRichtzeitMin] = useState(
-    String(Math.max(1, Math.round((initialConfig.injury_guide_seconds ?? 300) / 60))),
-  );
-  const [ads, setAds] = useState<CourtAd[]>([]);
-  const [adError, setAdError] = useState("");
   const [test, setTest] = useState<TestState>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saved, setSaved] = useState(false);
-
-  // Hinterlegte Werbebilder beim Öffnen laden.
-  useEffect(() => {
-    listCourtAds()
-      .then(setAds)
-      .catch(() => {});
-  }, []);
-
-  // Sprung aus einem ausgegrauten Menüpunkt: zum passenden Abschnitt scrollen.
-  useEffect(() => {
-    if (!focus) return;
-    const el = document.getElementById(`section-${focus}`);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [focus]);
-
-  // Hallen des laufenden Turniers (für die „Ansagen nur für Halle X"-Auswahl bei
-  // Mehr-Hallen-Turnieren). Aus der Felder-Übersicht abgeleitet; leer, solange
-  // keine Turnierdatei verbunden ist.
-  const [halls, setHalls] = useState<string[]>([]);
-  // Auslosungen des Turniers (für die Disziplin/Klasse→Halle-Tabelle).
-  const [draws, setDraws] = useState<DrawInfo[]>([]);
-  // Disziplin/Klasse→Halle-Regeln (Mehr-Hallen-Vergabe-Constraint).
-  const [disciplineHallRules, setDisciplineHallRules] = useState<
-    DisciplineHallRule[]
-  >(initialConfig.discipline_hall_rules ?? []);
-  useEffect(() => {
-    let active = true;
-    // Wiederholt laden: die Wizard-Seite kann VOR der BTP-Verbindung offen sein
-    // (dann sind Hallen/Auslosungen noch leer) — so erscheint die Auswahl nach,
-    // sobald die Turnierdatei verbunden ist, ohne den Wizard neu zu öffnen.
-    const load = () => {
-      tabletOverview()
-        .then((info) => {
-          if (!active) return;
-          setHalls(
-            [
-              ...new Set(
-                (info.courts ?? [])
-                  .map((c) => c.location)
-                  .filter((l) => l !== ""),
-              ),
-            ].sort((a, b) => a.localeCompare(b, "de")),
-          );
-        })
-        .catch(() => {});
-      tournamentDraws()
-        .then((d) => {
-          if (active) setDraws(d);
-        })
-        .catch(() => {});
-    };
-    load();
-    const id = setInterval(load, 15000);
-    return () => {
-      active = false;
-      clearInterval(id);
-    };
-  }, []);
 
   const isManual = presetId === MANUAL;
 
@@ -939,7 +663,10 @@ export function SetupWizard({
   const connectionMode: ConnectionMode =
     lanEnabled && cloudEnabled ? "lan+cloud" : cloudEnabled ? "cloud" : "lan";
 
-  function buildConfig(): AppConfig {
+  /** Der globale Teil der Config (ADR 0111): Was die Funktions-Reiter
+   *  pflegen (Ansagen, Monitore, Spielbetrieb …), schreibt diese Seite nicht
+   *  mehr — der Kern mischt den Teil in den aktuellen Stand. */
+  function buildGlobal(): GlobalTeil {
     const preset = findPreset(presetId);
     const badhub =
       isManual || !preset
@@ -972,7 +699,6 @@ export function SetupWizard({
       },
       badhub,
       upload_logs: uploadLogs,
-      install_id: initialConfig.install_id,
       tournament_uuid: extractTournamentGuid(tournamentGuid),
       connection_mode: connectionMode,
       slave_mode: slaveMode,
@@ -995,127 +721,6 @@ export function SetupWizard({
         ),
       },
       master_namespace: masterNamespace.trim(),
-      // Hier wird nur der Modul-Schalter gepflegt; alle Detail-Einstellungen
-      // (Stimmen, Azure, Halle …) leben auf der Ansagen-Seite und bleiben hier
-      // unverändert erhalten.
-      announce: {
-        ...initialConfig.announce,
-        enabled: annEnabled,
-      },
-      azure_tts: initialConfig.azure_tts,
-      court_monitor: {
-        // Erst der gespeicherte Stand, dann die Felder des Assistenten:
-        // `push_fallback_slow` hat bewusst kein Bedienelement (nur
-        // `config.json`) und wäre beim Speichern sonst stillschweigend auf
-        // „aus" zurückgefallen. Ebenso `combo_vertical` — es ist seit ADR 0049
-        // nur noch die Quelle der einmaligen Migration und darf hier NICHT
-        // ausgeschrieben werden, sonst kippte es für Installationen, die noch
-        // nicht aktualisiert haben, auf „aus". Der Spread hält auch künftige
-        // solche Felder.
-        ...initialConfig.court_monitor,
-        enabled: cmEnabled,
-        ad_interval_s: cmInterval,
-        show_discipline: cmDiscipline,
-        show_round: cmRound,
-        show_match_number: cmMatchNumber,
-        show_timer: cmTimer,
-        show_match_clock: cmMatchClock,
-        show_ads: cmAds,
-        // `layout` reist über den Spread unverändert mit (veraltet, ADR 0068).
-        name_davor: cmDavor,
-        name_darunter: cmDarunter,
-        stream_nations: cmStreamNation,
-        stream_clubs: cmStreamVerein,
-      },
-      // Schwellen robust auflösen: ungültige/leere Eingabe → Standard; und der
-      // 3. Aufruf muss nach dem 2. liegen (sonst übersprünge die Anzeige den
-      // 2. Aufruf). Bei Fehlkonfig wird der 3. auf 2. + 1 Min angehoben.
-      call_timer: (() => {
-        const second = Number(ctSecond) > 0 ? Number(ctSecond) : 2;
-        const thirdRaw = Number(ctThird) > 0 ? Number(ctThird) : 4;
-        return {
-          enabled: ctEnabled,
-          second_call_minutes: second,
-          third_call_minutes: thirdRaw > second ? thirdRaw : second + 1,
-          not_started_minutes:
-            Number(ctNotStarted) > 0 ? Number(ctNotStarted) : 5,
-        };
-      })(),
-      // Startzeit-Prognose: ungültige/leere Dauer → Standard 25 Minuten.
-      prediction: {
-        enabled: predEnabled,
-        default_duration_mins:
-          Number(predDefault) > 0 ? Number(predDefault) : 25,
-      },
-      scorekeeper: {
-        enabled: skEnabled,
-        break_seconds: initialConfig.scorekeeper?.break_seconds ?? 300,
-      },
-      print: {
-        auto_enabled: printAuto,
-        printer_name: printerName.trim(),
-        trigger: printTrigger,
-      },
-      officials: {
-        enabled: offEnabled,
-        rotation_sr: offRotationSr,
-        rotation_ar: offRotationAr,
-        rotation_mode: offRotationMode,
-      },
-      meetingpoint: (() => {
-        // Leere/ungültige Eingaben fallen auf den Standard zurück.
-        const zahl = (v: string, fallback: number, min = 0) => {
-          const n = Math.round(Number(v));
-          return Number.isFinite(n) && n >= min ? n : fallback;
-        };
-        return {
-          enabled: mpEnabled,
-          require_umpire: mpRequireUmpire,
-          strict_auto_assign: mpStrict,
-          auto_call: {
-            mode: mpMode,
-            fixed_per_hall: zahl(mpFixed, 2),
-            horizon_minutes: zahl(mpHorizon, 10),
-            buffer: zahl(mpBuffer, 1),
-            cap_per_hall: zahl(mpCap, 4, 1),
-            only_scheduled: mpNurAngesetzt,
-          },
-          missing_warn_enabled: mpWarn,
-          missing_warn_minutes: zahl(mpWarnMin, 5, 1),
-          missing_announce_enabled: mpAnnounce,
-          missing_announce_minutes: zahl(mpAnnounceMin, 5, 1),
-          field_check_enabled: mpFieldCheck,
-          announce_text_de: mpTextDe.trim(),
-          announce_text_en: mpTextEn.trim(),
-        };
-      })(),
-      auto_assign: {
-        enabled: aaEnabled,
-        // Negative/leere Eingabe abfangen; 0 ist erlaubt (sofort belegen).
-        wait_minutes: Number(aaWait) >= 0 ? Number(aaWait) : 1,
-        // Spieler-Pause nach Spielende; 0 = aus BTP (Setting 1303).
-        pause_minutes: Number(aaPause) >= 0 ? Number(aaPause) : 0,
-        // Aktive Halle (Tages-Halle) für Mehr-Hallen-Turniere; leer = alle.
-        active_hall: aaActiveHall.trim(),
-      },
-      // Disziplin/Klasse→Halle-Regeln: nur vollständige Zeilen speichern.
-      discipline_hall_rules: disciplineHallRules.filter(
-        (r) =>
-          r.hall.trim() !== "" && (r.discipline !== "" || r.draw_name !== ""),
-      ),
-      // Sperrliste unverändert durchreichen – wird im Wizard nicht editiert.
-      locked_courts: initialConfig.locked_courts ?? [],
-      checkin: {
-        // Ohne gültige Turnier-Kennung bleibt der Check-In aus — sonst stünde
-        // er als „aktiv" im Dashboard, ohne dass badhub je etwas erhielte.
-        enabled: ciEnabled && (quelleBadhubGuid !== null || isTournamentGuid(tournamentGuid)),
-        tournament_uuid: extractTournamentGuid(tournamentGuid),
-        // Negative/leere Eingabe abfangen; 0 ist erlaubt (nie Namen nennen).
-        missing_names_max:
-          Number(ciMissingMax) >= 0 ? Number(ciMissingMax) : 8,
-      },
-      // Tablet-Einstellungs-PIN: nur Ziffern, leer → Default „0000".
-      tablet_settings_pin: tabletPin.replace(/\D/g, "").slice(0, 8) || "0000",
       tournament_logo: {
         data: logoData,
         mime: logoMime,
@@ -1124,26 +729,6 @@ export function SetupWizard({
         von_badhub: logoVonBadhub,
         badhub_md5: initialConfig.tournament_logo?.badhub_md5 ?? "",
       },
-      // Turnierleitungs-Oberfläche unverändert durchreichen – hier nicht
-      // editiert. WICHTIG: Dieses Objekt wird Feld für Feld gebaut, nicht
-      // aus `initialConfig` gespreizt. Was hier fehlt, fehlt im gesendeten
-      // JSON, und der Rust-Default greift – hier hieße das: alle gekoppelten
-      // Geräte verlieren beim nächsten Speichern ihren Zugang.
-      tl_web: initialConfig.tl_web ?? { enabled: false, devices: [] },
-      // Hallen-Raster unverändert durchreichen – wird auf der Felderübersicht
-      // gepflegt, nicht hier. Der Host schützt das Feld ohnehin beim Speichern
-      // (`keep_host_managed_fields`), aber ein leeres Array wäre trotzdem
-      // falsch beim allerersten Speichern vor dem ersten Laden.
-      hall_layouts: initialConfig.hall_layouts ?? [],
-      display: {
-        show_club_names: showClubNames,
-        show_club_logos: showClubLogos,
-      },
-      // Muss hier stehen: Was im gesendeten JSON fehlt, fällt beim Speichern
-      // auf den Rust-Default zurück — der Zähler ginge still wieder aus.
-      shuttle_counter: shuttleCounter,
-      // Ebenso: fehlte sie, fiele die Richtzeit beim Speichern auf 5 min.
-      injury_guide_seconds: richtzeitSekunden(richtzeitMin),
     };
   }
 
@@ -1175,49 +760,6 @@ export function SetupWizard({
     setLogoData("");
     setLogoMime("");
     setLogoError("");
-  }
-
-  /** Lässt den Nutzer Werbebilder wählen und übernimmt sie sofort. */
-  async function pickAds() {
-    setAdError("");
-    try {
-      const sel = await open({
-        multiple: true,
-        filters: [
-          { name: "Bilder", extensions: ["jpg", "jpeg", "png", "webp", "gif"] },
-        ],
-      });
-      if (!sel) return;
-      const paths = Array.isArray(sel) ? sel : [sel];
-      for (const p of paths) {
-        await addCourtAd(p);
-      }
-      setAds(await listCourtAds());
-    } catch (e) {
-      setAdError(String(e));
-    }
-  }
-
-  /** Holt die Bildliste frisch von der Platte — nach einem fehlgeschlagenen
-   *  Schreibvorgang, damit die Anzeige nicht optimistisch etwas behauptet,
-   *  das nirgends gespeichert ist. */
-  async function ladeAds() {
-    try {
-      setAds(await listCourtAds());
-    } catch (e) {
-      setAdError(String(e));
-    }
-  }
-
-  /** Entfernt ein hinterlegtes Werbebild. */
-  async function deleteAd(file: string) {
-    setAdError("");
-    try {
-      await removeCourtAd(file);
-      setAds(await listCourtAds());
-    } catch (e) {
-      setAdError(String(e));
-    }
   }
 
   // Bei Quelle badhub mit gekoppeltem Turnier gilt dessen GUID für Liveticker
@@ -1302,8 +844,9 @@ export function SetupWizard({
         resolvedNamespace = await resolvePairingCode(resolvedNamespace);
         setMasterNamespace(resolvedNamespace);
       }
-      const config = { ...buildConfig(), master_namespace: resolvedNamespace };
-      await saveConfig(config);
+      const config = await configTeileSetzen([
+        { abschnitt: "global", ...buildGlobal(), master_namespace: resolvedNamespace },
+      ]);
       // Sync sauber neu starten, damit ein geänderter Modus (LAN/Cloud)
       // sicher übernommen wird – ein laufender Sync würde sonst weiterlaufen.
       // Kurze Pause, damit der alte Tablet-Server den Port freigibt, bevor
@@ -1327,31 +870,6 @@ export function SetupWizard({
     }
   }
 
-  // ── Disziplin/Klasse→Halle: abgeleitete Auswahl-Optionen ──────────────
-  const DISC_LABEL: Record<string, string> = {
-    mens_singles: "HE",
-    womens_singles: "DE",
-    mens_doubles: "HD",
-    womens_doubles: "DD",
-    mixed: "MX",
-  };
-  const disciplineLabel = (d: string) => DISC_LABEL[d] ?? d ?? "?";
-  const categoriesPresent = [...new Set(draws.map((d) => d.discipline))];
-  const scopeOptions = [
-    ...categoriesPresent.map((d) => ({
-      value: `cat:${d}`,
-      label: `Alle ${disciplineLabel(d)}`,
-    })),
-    ...draws
-      .filter((d) => d.draw_name)
-      .map((d) => ({
-        value: `draw:${d.discipline}:${d.draw_name}`,
-        label: `${d.draw_name}`,
-      })),
-  ];
-  const hallOptionsFor = (cur: string) =>
-    cur && !halls.includes(cur) ? [...halls, cur] : halls;
-
   return (
     <main className="mx-auto flex min-h-full max-w-xl flex-col gap-6 p-6 text-slate-800">
       <header className="flex items-center gap-3">
@@ -1364,18 +882,23 @@ export function SetupWizard({
           </h1>
           <p className="text-sm text-slate-500">
             {isSettings
-              ? "Verband, BTP-Verbindung, Tablets, Ansagen und Monitore anpassen."
+              ? "Was das ganze Programm betrifft: Liveticker, Turnierquelle, BTP und Tablet-Verbindung."
               : "Verbinde dein Turnier (BTP) mit dem Badhub-Liveticker."}
           </p>
         </div>
       </header>
 
-      <EinstellungsNavigation gruppen={EINSTELLUNGS_GRUPPEN} />
+      {isSettings && onNavigate && (
+        <>
+          <EinstellungsSuche onNavigate={onNavigate} />
+          <Wegweiser onNavigate={onNavigate} />
+        </>
+      )}
 
       <Gruppe id="grundlagen">
         {/* Ansage-Slave-Modus: macht diese Instanz zum reinen Ansage-Rechner für
             eine zweite Halle (nur BTP lesen + ansagen). */}
-        <section className="rounded-xl border border-violet-300 bg-violet-50 p-4">
+        <section id="section-rolle" className="scroll-mt-24 rounded-xl border border-violet-300 bg-violet-50 p-4">
           <label className="flex items-start gap-2.5 text-sm">
             <input
               type="checkbox"
@@ -1517,7 +1040,7 @@ export function SetupWizard({
         </section>
 
         {/* Schritt 1: Verband / Ziel */}
-        <section className="flex flex-col gap-2">
+        <section id="section-liveticker" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Target}>1 · Liveticker-Ziel</SectionHeader>
           {PRESETS.map((preset) => {
             // Die Kacheln zeigen die Adresse des gewählten Systems, damit beim
@@ -1651,7 +1174,7 @@ export function SetupWizard({
         </section>
 
         {/* Turnierlogo (badhub-Liveticker) */}
-        <section className="flex flex-col gap-2">
+        <section id="section-logo" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Image}>Turnierlogo (optional)</SectionHeader>
           <p className="text-sm text-slate-600">
             Erscheint oben auf der Live-Seite (badhub.de/live). BTP liefert kein
@@ -1948,7 +1471,7 @@ export function SetupWizard({
 
         {/* Schritt 2: BTP-Verbindung */}
         {quelle === "btp" && (
-        <section className="flex flex-col gap-3">
+        <section id="section-btp" className="flex scroll-mt-24 flex-col gap-3">
           <SectionHeader icon={Server}>2 · BTP-Verbindung</SectionHeader>
           <Field
             label="BTP-Adresse"
@@ -2293,7 +1816,7 @@ export function SetupWizard({
         )}
 
         {/* Tablet-Verbindung */}
-        <section className="flex flex-col gap-2">
+        <section id="section-tablet-verbindung" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Wifi}>Tablet-Verbindung</SectionHeader>
           <p className="text-xs text-slate-500">
             Wie erreichen die Schiedsrichter-Tablets diesen PC? Beide Wege lassen
@@ -2329,1267 +1852,12 @@ export function SetupWizard({
               Mindestens einen Verbindungsweg aktivieren.
             </p>
           )}
-          <div className="mt-1">
-            <Field
-              label="Tablet-Einstellungs-PIN"
-              value={tabletPin}
-              onChange={(v) => setTabletPin(v.replace(/\D/g, "").slice(0, 8))}
-              placeholder="0000"
-              type="tel"
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Schützt das Zahnrad-Menü am Zähltablett (Feld wechseln ohne QR). Nur
-              Ziffern. Reiner Bedien-Schutz – die echte Kiosk-Sperre macht der
-              Kiosk-Browser (eigener Exit-PIN).
-            </p>
-          </div>
-        </section>
-      </Gruppe>
-
-      <Gruppe id="feldvergabe">
-        {/* Automatische Feldvergabe */}
-        <section className="flex flex-col gap-2">
-          <SectionHeader icon={LayoutGrid}>
-            Automatische Feldvergabe
-          </SectionHeader>
-          <p className="text-xs text-slate-500">
-            Belegt freie Felder automatisch mit dem nächsten spielbereiten Spiel –
-            in der Reihenfolge der BTP-Ansetzung (Zeitplan von oben nach unten),
-            und überspringt Spiele, deren Spieler gerade spielen oder noch Pause
-            haben. Schreibt die Zuweisung nach BTP (wie das Ziehen in der
-            Spielübersicht). Gesperrte Felder bleiben frei.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={aaEnabled}
-              onChange={(e) => setAaEnabled(e.currentTarget.checked)}
-            />
-            Automatische Feldvergabe aktivieren
-          </label>
-
-          {aaEnabled && (
-            <div className="mt-1 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <Field
-                label="Wartezeit, bis ein freies Feld belegt wird (Minuten)"
-                value={aaWait}
-                onChange={setAaWait}
-                type="number"
-              />
-              <p className="text-xs text-slate-500">
-                Verhindert, dass ein Feld sofort in der kurzen Lücke zwischen zwei
-                Spielen belegt wird. 0 = sofort.{" "}
-                {initialConfig.locked_courts.length > 0 && (
-                  <>Aktuell gesperrte Felder werden nicht automatisch belegt.</>
-                )}
-              </p>
-              <Field
-                label="Pause nach Spielende je Spieler (Minuten)"
-                value={aaPause}
-                onChange={setAaPause}
-                type="number"
-              />
-              <p className="text-xs text-slate-500">
-                Ein Spieler wird erst nach dieser Pause wieder automatisch
-                aufgerufen. <strong>0 = Wert aus BTP übernehmen</strong> (BTP-
-                Einstellung „Pause", Setting 1303). Unabhängig davon wird niemand
-                aufgerufen, der gerade auf einem anderen Feld spielt.
-              </p>
-              <Field
-                label="Aktive Halle (Tages-Halle, leer = alle)"
-                value={aaActiveHall}
-                onChange={setAaActiveHall}
-                placeholder="z. B. Halle A"
-              />
-              <p className="text-xs text-slate-500">
-                Nur für <strong>Mehr-Hallen-Turniere</strong>, bei denen an einem
-                Tag nur in <strong>einer</strong> Halle gespielt wird (z. B. eine
-                Datei für zwei Tage). Trägst du hier den Hallennamen ein (wie in
-                BTP), verteilt die Auto-Vergabe nur auf diese Halle —{" "}
-                <strong>ohne</strong> dass du Spiele erst „in Vorbereitung" rufen
-                musst. Leer lassen bei Ein-Hallen-Turnieren.
-              </p>
-              <p className="flex items-start gap-1.5 text-xs text-amber-700">
-                <Info size={14} className="mt-0.5 shrink-0" />
-                Mehr-Hallen OHNE gesetzte aktive Halle: es werden nur Spiele
-                verteilt, die du für die jeweilige Halle „in Vorbereitung" gerufen
-                hast.
-              </p>
-            </div>
-          )}
-        </section>
-
-        {/* Disziplinen je Halle (Mehr-Hallen-Vergabe-Constraint). Nur sichtbar bei
-            ≥2 Hallen oder wenn bereits Regeln bestehen. */}
-        {(halls.length >= 2 || disciplineHallRules.length > 0) && (
-          <section className="flex flex-col gap-2">
-            <SectionHeader icon={LayoutGrid}>Disziplinen je Halle</SectionHeader>
-            <p className="text-xs text-slate-500">
-              Lege fest, welche Disziplinen/Klassen in welcher Halle gespielt
-              werden. Spiele dürfen dann nur in ihre Halle vergeben werden —
-              manuell wie automatisch. „Alle HE" = Kategorie-Standard; eine
-              einzelne Klasse (z. B. „HE A") überschreibt ihn. Ohne Eintrag: keine
-              Einschränkung.
-            </p>
-            <div className="mt-1 flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4">
-              {disciplineHallRules.length === 0 && (
-                <p className="text-xs text-slate-400">Noch keine Regel.</p>
-              )}
-              {disciplineHallRules.map((rule, i) => {
-                const scopeVal = rule.draw_name
-                  ? `draw:${rule.discipline}:${rule.draw_name}`
-                  : `cat:${rule.discipline}`;
-                const scopeKnown = scopeOptions.some((o) => o.value === scopeVal);
-                return (
-                  <div
-                    key={`${scopeVal}-${i}`}
-                    className="flex flex-wrap items-center gap-2"
-                  >
-                    <select
-                      value={scopeVal}
-                      onChange={(e) => {
-                        const v = e.currentTarget.value;
-                        setDisciplineHallRules((rs) =>
-                          rs.map((r, j) => {
-                            if (j !== i) return r;
-                            if (v.startsWith("cat:")) {
-                              return {
-                                ...r,
-                                discipline: v.slice(4),
-                                draw_name: "",
-                              };
-                            }
-                            const rest = v.slice(5); // nach "draw:"
-                            const sep = rest.indexOf(":");
-                            return {
-                              ...r,
-                              discipline: rest.slice(0, sep),
-                              draw_name: rest.slice(sep + 1),
-                            };
-                          }),
-                        );
-                      }}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                    >
-                      {!scopeKnown && (
-                        <option value={scopeVal}>
-                          {rule.draw_name || disciplineLabel(rule.discipline)}
-                        </option>
-                      )}
-                      {scopeOptions.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-slate-400">→</span>
-                    <select
-                      value={rule.hall}
-                      onChange={(e) => {
-                        const v = e.currentTarget.value;
-                        setDisciplineHallRules((rs) =>
-                          rs.map((r, j) => (j === i ? { ...r, hall: v } : r)),
-                        );
-                      }}
-                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                    >
-                      <option value="">Halle wählen …</option>
-                      {hallOptionsFor(rule.hall).map((h) => (
-                        <option key={h} value={h}>
-                          {h}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDisciplineHallRules((rs) =>
-                          rs.filter((_, j) => j !== i),
-                        )
-                      }
-                      title="Regel entfernen"
-                      className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() =>
-                  setDisciplineHallRules((rs) => [
-                    ...rs,
-                    {
-                      discipline: categoriesPresent[0] ?? "",
-                      draw_name: "",
-                      hall: "",
-                    },
-                  ])
-                }
-                className="mt-1 inline-flex w-fit items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
-              >
-                + Regel hinzufügen
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* Startzeit-Prognose (Spec spielzeiten-prognose) */}
-        <section className="flex flex-col gap-2">
-          <SectionHeader icon={Timer}>Startzeit-Prognose</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Die Turnierleitungs-Oberfläche zeigt an jedem wartenden Spiel, wann
-            es voraussichtlich aufgerufen wird — berechnet aus den gemessenen
-            Spielzeiten dieses Turniers (je Klasse und Disziplin), den freien
-            Feldern und der Spielreihenfolge.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={predEnabled}
-              onChange={(e) => setPredEnabled(e.currentTarget.checked)}
-            />
-            Prognose anzeigen
-          </label>
-          {predEnabled && (
-            <div className="mt-1 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <Field
-                label="Angenommene Spieldauer ohne Messwerte (Minuten)"
-                value={predDefault}
-                onChange={setPredDefault}
-                type="number"
-              />
-              <p className="text-xs text-slate-500">
-                Gilt nur, solange eine Klasse noch keine drei gemessenen Spiele
-                hat — solche Prognosen zeigt die Spielliste als „~hh:mm".
-                Danach rechnet bts-light automatisch mit den echten Zeiten.
-              </p>
-            </div>
-          )}
-        </section>
-      </Gruppe>
-
-      <Gruppe id="aufruf">
-        {/* Sprachansagen */}
-        <section id="section-ansagen" className="flex flex-col gap-2 scroll-mt-24">
-          <SectionHeader icon={Volume2}>Ansagen</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Das ganze Ansage-Modul: sagt jedes Spiel an, das in BTP auf ein Feld
-            gezogen wird (Gong, Feld, Disziplin, Paarung). Hier wird das Modul nur
-            <strong> an- oder ausgeschaltet</strong> — ist es aus, gibt es keine
-            Ansagen (auch keine Freitext-Ansagen).
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={annEnabled}
-              onChange={(e) => setAnnEnabled(e.currentTarget.checked)}
-            />
-            Ansagen aktivieren
-          </label>
-          {annEnabled && (
-            <p className="text-xs text-slate-500">
-              Sprache, Stimmen, Tempo, Gong, Aussprache-Korrekturen, Azure und die
-              Halle stellst du auf der Seite <strong>„Ansagen"</strong> ein
-              (Menüpunkt links).
-            </p>
-          )}
-        </section>
-
-        {/* Aufruf-Timer (1./2./3. Aufruf) */}
-        <section className="flex flex-col gap-2">
-          <SectionHeader icon={Timer}>Aufruf-Timer</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Der Aufruf aufs Feld ist der <strong>1. Aufruf</strong>. bts-light
-            zeigt dann je belegtem Feld eine hochzählende Uhr und meldet ab den
-            eingestellten Minuten den <strong>2.</strong> und{" "}
-            <strong>3./letzten</strong> Aufruf als fällig.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={ctEnabled}
-              onChange={(e) => setCtEnabled(e.currentTarget.checked)}
-            />
-            Aufruf-Timer aktivieren
-          </label>
-
-          {ctEnabled && (
-            <div className="mt-1 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <Field
-                label="2. Aufruf nach (Minuten)"
-                value={ctSecond}
-                onChange={setCtSecond}
-                type="number"
-              />
-              <Field
-                label="3./letzter Aufruf nach (Minuten)"
-                value={ctThird}
-                onChange={setCtThird}
-                type="number"
-              />
-              <p className="text-xs text-slate-500">
-                Minuten ab dem 1. Aufruf. Beispiel: 2 und 4 → der 2. Aufruf wird
-                nach 2 Minuten fällig, der letzte nach 4.
-              </p>
-              {Number(ctThird) <= Number(ctSecond) && (
-                <p className="flex items-start gap-1.5 text-xs text-amber-700">
-                  <X size={14} className="mt-0.5 shrink-0" />
-                  Der 3. Aufruf sollte nach dem 2. liegen — beim Speichern wird er
-                  sonst automatisch angehoben.
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Bewusst außerhalb des Schalters oben: Die Einfärbung ist eine
-              Anzeige, kein Aufruf-Automatismus — sie hilft auch Turnieren, die
-              ohne Aufruf-Timer arbeiten. */}
-          <div className="mt-2 flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4">
-            <Field
-              label="Feld färbt sich rot, wenn nach (Minuten) noch kein Punkt gefallen ist"
-              value={ctNotStarted}
-              onChange={setCtNotStarted}
-              type="number"
-            />
-            <p className="text-xs text-slate-500">
-              Gilt für die <strong>Turnierleitungs-Oberfläche</strong>: Dort ist
-              jedes Feld nach seinem Zustand eingefärbt — aufgerufen, überfällig,
-              im Spiel, beendet. „Überfällig" heißt: aufgerufen, aber nach dieser
-              Zeit ist noch kein einziger Punkt gefallen.
-            </p>
-          </div>
-        </section>
-
-        {/* Meetingpoint (Spec meetingpoint-spielbereit) */}
-        <section id="section-meetingpoint" className="flex flex-col gap-2 scroll-mt-24">
-          <SectionHeader icon={MapPin}>Meetingpoint</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Zum Meetingpoint gerufene Partien checken sich an einem Tablet oder
-            Touch-Bildschirm einzeln ein. Adresse und QR-Code je Halle stehen
-            danach unter Tablets → QR-Codes.
-            Die Turnierleitung sieht, wer da ist, und bringt spielbereite Partien
-            aufs Feld. Der Zähltafelbediener checkt nicht ein.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={mpEnabled}
-              onChange={(e) => setMpEnabled(e.currentTarget.checked)}
-            />
-            Meetingpoint verwenden
-          </label>
-          {mpEnabled && (
-            <div className="mt-1 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={mpRequireUmpire}
-                  onChange={(e) => setMpRequireUmpire(e.currentTarget.checked)}
-                />
-                Schiedsrichter muss für „spielbereit“ eingecheckt sein
-              </label>
-              <p className="text-xs text-slate-500">
-                Gilt nur mit Schiedsrichtern und Rotation: Eine gerufene Partie
-                bekommt dann schon beim Aufruf vorläufig einen freien
-                Schiedsrichter. Fehlen Schiedsrichter, lässt sich eine Partie
-                einzeln auf „ohne Schiedsrichter“ setzen.
-              </p>
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={mpStrict}
-                  onChange={(e) => setMpStrict(e.currentTarget.checked)}
-                />
-                Automatische Feldvergabe nur für spielbereite Partien
-              </label>
-              <p className="text-xs text-slate-500">
-                Dann bekommen nur eingecheckte Partien automatisch ein Feld —
-                Spiele, die niemand zum Meetingpoint ruft, bleiben liegen. Von
-                Hand lässt sich weiterhin jedes Spiel vergeben. Steht ein Feld
-                frei, ohne dass eine Partie bereit ist, warnt die
-                Turnierleitungs-Seite.
-              </p>
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                Partien automatisch zum Meetingpoint rufen
-                <select
-                  value={mpMode}
-                  onChange={(e) => setMpMode(e.currentTarget.value as AutoCallMode)}
-                  className="rounded-md border border-slate-300 px-2 py-1 text-sm"
-                >
-                  <option value="aus">aus</option>
-                  <option value="fest">feste Anzahl je Halle</option>
-                  <option value="restzeit">nach Restzeit der laufenden Spiele</option>
-                </select>
-              </label>
-              {mpMode !== "aus" && (
-                <div className="flex flex-wrap gap-x-5 gap-y-2 pl-1">
-                  {mpMode === "fest" && (
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  Partien je Halle
-                  <input
-                    type="number"
-                    min={0}
-                    value={mpFixed}
-                    onChange={(e) => setMpFixed(e.currentTarget.value)}
-                    className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-                  )}
-                  {mpMode === "restzeit" && (
-                    <>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  Felder frei in (Min.)
-                  <input
-                    type="number"
-                    min={0}
-                    value={mpHorizon}
-                    onChange={(e) => setMpHorizon(e.currentTarget.value)}
-                    className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  Puffer (Partien)
-                  <input
-                    type="number"
-                    min={0}
-                    value={mpBuffer}
-                    onChange={(e) => setMpBuffer(e.currentTarget.value)}
-                    className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-                    </>
-                  )}
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  höchstens je Halle
-                  <input
-                    type="number"
-                    min={0}
-                    value={mpCap}
-                    onChange={(e) => setMpCap(e.currentTarget.value)}
-                    className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-                <label className="flex w-full items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={mpNurAngesetzt}
-                    onChange={(e) => setMpNurAngesetzt(e.currentTarget.checked)}
-                  />
-                  Nur angesetzte Spiele automatisch rufen
-                </label>
-                </div>
-              )}
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={mpWarn}
-                  onChange={(e) => setMpWarn(e.currentTarget.checked)}
-                />
-                Warnung, wenn eine Partie nicht vollständig erscheint
-              </label>
-              {mpWarn && (
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  nach Minuten
-                  <input
-                    type="number"
-                    min={0}
-                    value={mpWarnMin}
-                    onChange={(e) => setMpWarnMin(e.currentTarget.value)}
-                    className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-              )}
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={mpAnnounce}
-                  onChange={(e) => setMpAnnounce(e.currentTarget.checked)}
-                />
-                Fehlende automatisch zum Meetingpoint ansagen (einmal)
-              </label>
-              {mpAnnounce && (
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  nach Minuten
-                  <input
-                    type="number"
-                    min={0}
-                    value={mpAnnounceMin}
-                    onChange={(e) => setMpAnnounceMin(e.currentTarget.value)}
-                    className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-              )}
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={mpFieldCheck}
-                  onChange={(e) => setMpFieldCheck(e.currentTarget.checked)}
-                />
-                Anwesenheit zusätzlich am Zähl-Tablet bestätigen lassen
-              </label>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-slate-600">
-                  Zusatz in der Vorbereitungs-Ansage
-                </span>
-                <p className="text-xs text-slate-500">
-                  Wird am Ende jedes Aufrufs in die Vorbereitung gesprochen (auch
-                  beim zweiten und dritten Aufruf). Hier lässt sich der Ort genauer
-                  nennen, z. B. „Bitte zum Meetingpoint neben der Tribüne gehen.“
-                  Leer lassen = kein Zusatz.
-                </p>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <span className="w-16 shrink-0">Deutsch</span>
-                  <input
-                    type="text"
-                    maxLength={200}
-                    value={mpTextDe}
-                    onChange={(e) => setMpTextDe(e.currentTarget.value)}
-                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <span className="w-16 shrink-0">Englisch</span>
-                  <input
-                    type="text"
-                    maxLength={200}
-                    value={mpTextEn}
-                    onChange={(e) => setMpTextEn(e.currentTarget.value)}
-                    className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                  />
-                </label>
-                {(mpTextDe !== MP_ANSAGE_DE || mpTextEn !== MP_ANSAGE_EN) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMpTextDe(MP_ANSAGE_DE);
-                      setMpTextEn(MP_ANSAGE_EN);
-                    }}
-                    className="self-start text-xs text-sky-700 hover:underline"
-                  >
-                    Vorgabe wiederherstellen
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-        </section>
-      </Gruppe>
-
-      <Gruppe id="personal">
-        {/* Schiedsrichter (SR/AR) */}
-        <section id="section-schiedsrichter" className="flex flex-col gap-2 scroll-mt-24">
-          <SectionHeader icon={Gavel}>Schiedsrichter</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Für Turniere mit Schiedsrichtern: BTS Light übernimmt die
-            Schiedsrichterliste aus BTP; jedem Spiel lassen sich Schiedsrichter
-            (SR) und Aufschlagrichter (AR) zuweisen. Ausgeschaltet erscheint
-            nirgends ein SR/AR-Element.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={offEnabled}
-              onChange={(e) => setOffEnabled(e.currentTarget.checked)}
-            />
-            Mit Schiedsrichtern spielen
-          </label>
-
-          {offEnabled && (
-            <div className="mt-1 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={offRotationSr}
-                  onChange={(e) => setOffRotationSr(e.currentTarget.checked)}
-                />
-                Schiedsrichter automatisch rotieren
-              </label>
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={offRotationAr}
-                  onChange={(e) => setOffRotationAr(e.currentTarget.checked)}
-                />
-                Aufschlagrichter automatisch rotieren
-              </label>
-              <p className="text-xs text-slate-500">
-                Die Rotation bestückt neu belegte Felder mit dem nächsten freien
-                Schiedsrichter aus der Reihenfolge; pausierte, im Einsatz
-                befindliche und Schiedsrichter mit Vereins-/Personen-Konflikt
-                werden übersprungen.
-              </p>
-              <fieldset className="flex flex-col gap-1.5">
-                <legend className="mb-1 text-sm font-medium text-slate-700">
-                  Einteilungsprinzip
-                </legend>
-                {(
-                  [
-                    [
-                      "abwechselnd",
-                      "Abwechselnd",
-                      "Eine Liste: Der erste Freie wird Schiedsrichter, der nächste Aufschlagrichter.",
-                    ],
-                    [
-                      "rollenwechsel",
-                      "Rollenwechsel",
-                      "Eine Liste: Jeder bekommt den Dienst, den er im letzten Spiel nicht hatte.",
-                    ],
-                    [
-                      "getrennt",
-                      "Getrennte Listen",
-                      "Eigene Reihenfolge für Schiedsrichter und für Aufschlagrichter.",
-                    ],
-                  ] as const
-                ).map(([wert, titel, text]) => (
-                  <label key={wert} className="flex items-start gap-2 text-sm text-slate-600">
-                    <input
-                      type="radio"
-                      name="rotation-mode"
-                      className="mt-1"
-                      checked={offRotationMode === wert}
-                      onChange={() => setOffRotationMode(wert)}
-                    />
-                    <span>
-                      <span className="font-medium text-slate-700">{titel}</span>
-                      <span className="block text-xs text-slate-500">{text}</span>
-                    </span>
-                  </label>
-                ))}
-                <p className="text-xs text-slate-500">
-                  Wer nur Schiedsrichter oder nur Aufschlagrichter machen darf, stellst
-                  du in der Schiedsrichter-Liste ein — die Automatik hält sich daran.
-                </p>
-                {offRotationMode !== "abwechselnd" && offRotationSr !== offRotationAr && (
-                  <p className="flex items-start gap-1.5 text-xs text-amber-700">
-                    <Info size={14} className="mt-0.5 shrink-0" />
-                    {offRotationMode === "getrennt"
-                      ? `Nur die ${offRotationSr ? "Schiedsrichter" : "Aufschlagrichter"}-Rotation ist an: Wer „nur ${offRotationSr ? "AR" : "SR"}" ist, wird nie automatisch eingesetzt.`
-                      : "Nur eine Rotation ist an: Wer zuletzt diesen Dienst hatte, wird übersprungen, solange ein anderer frei ist."}
-                  </p>
-                )}
-              </fieldset>
-            </div>
-          )}
-        </section>
-
-        {/* Zähltafelbediener */}
-        <section className="flex flex-col gap-2">
-          <SectionHeader icon={Users}>Zähltafelbediener</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Wie im Original-BTS: der <strong>Verlierer</strong> eines regulär
-            beendeten Spiels kommt in eine Warteschlange und ist als nächster
-            Zähltafelbediener dran. Die Reihenfolge siehst und pflegst du in der
-            Spielübersicht. (Walkover/Aufgabe erzeugen keinen Eintrag.)
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={skEnabled}
-              onChange={(e) => setSkEnabled(e.currentTarget.checked)}
-            />
-            Zähltafelbediener-Warteschlange führen
-          </label>
-        </section>
-
-        {/* Schiedsrichterzettel drucken (Spec schiedsrichterzettel-autodruck) */}
-        <section
-          id="section-zetteldruck"
-          className="flex flex-col gap-2 scroll-mt-24"
-        >
-          <SectionHeader icon={Printer}>Schiedsrichterzettel</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Zettel lassen sich jederzeit von Hand drucken — in der Spielübersicht
-            und im Tab „In Vorbereitung". Zusätzlich kann BTS Light den Zettel
-            selbsttätig ausdrucken — wenn ein Spiel auf ein Feld kommt oder
-            schon beim Aufruf in die Vorbereitung.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={printAuto}
-              onChange={(e) => setPrintAuto(e.currentTarget.checked)}
-            />
-            Zettel automatisch drucken
-          </label>
-          {/* Druckzeitpunkt (Spec zettel-druck-bei-aufruf, ADR 0082). Ohne
-              Schiedsrichter-Betrieb gibt es nichts zu wählen. */}
-          <fieldset
-            disabled={!printAuto || !offEnabled}
-            className="ml-6 flex flex-col gap-1 text-sm text-slate-600 disabled:opacity-50"
-          >
-            <legend className="mb-1">Drucken:</legend>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="print-trigger"
-                checked={printTrigger === "feldvergabe"}
-                onChange={() => setPrintTrigger("feldvergabe")}
-              />
-              bei der Feldvergabe
-            </label>
-            <label className="flex items-start gap-2">
-              <input
-                type="radio"
-                name="print-trigger"
-                className="mt-1"
-                checked={printTrigger === "aufruf"}
-                onChange={() => setPrintTrigger("aufruf")}
-              />
-              <span>
-                schon beim Aufruf in die Vorbereitung
-                <span className="block text-xs text-slate-500">
-                  Nachdruck, wenn sich der Schiedsrichter vor der Feldvergabe
-                  ändert. Wird er entfernt, gibt es eine Warnung.
-                </span>
-              </span>
-            </label>
-          </fieldset>
-          {printAuto && !offEnabled && (
-            <p className="flex items-start gap-1.5 text-xs text-amber-700">
-              <Info size={14} className="mt-0.5 shrink-0" />
-              Gedruckt wird nur für Spiele, denen ein <strong>Schiedsrichter</strong>{" "}
-              zugeordnet ist. Solange „Mit Schiedsrichtern spielen" oben aus ist,
-              kennt BTS Light keinen — dann druckt die Automatik nie.
-            </p>
-          )}
-          <div className="mt-1 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-            <label className="flex flex-col gap-1 text-sm text-slate-600">
-              Drucker
-              <select
-                value={printerName}
-                onChange={(e) => setPrinterName(e.currentTarget.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5
-                           text-sm text-slate-700"
-              >
-                <option value="">Windows-Standarddrucker</option>
-                {/* Ein früher eingestellter Drucker, den Windows gerade nicht
-                    meldet (aus, abgezogen), bleibt wählbar — sonst fiele die
-                    Einstellung beim nächsten Speichern still auf „Standard"
-                    zurück. */}
-                {(printers.includes(printerName) || printerName === ""
-                  ? printers
-                  : [printerName, ...printers]
-                ).map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setPrintProbe("läuft");
-                  printerList()
-                    .then((liste) => {
-                      setPrinters(liste);
-                      setPrintProbe(
-                        liste.length > 0
-                          ? `${liste.length} Drucker gefunden.`
-                          : "Windows meldet keinen Drucker.",
-                      );
-                    })
-                    .catch(() => setPrintProbe("Druckerliste nicht lesbar."));
-                }}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm
-                           font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Drucker suchen
-              </button>
-              {printProbe && (
-                <span className="text-xs text-slate-500">{printProbe}</span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500">
-              Der Zettel wird <strong>A4 quer</strong> gedruckt — das stellt BTS
-              Light selbst ein. Gedruckt wird ohne Dialog auf dem Rechner, auf dem
-              BTS Light läuft; ein Drucker in einer anderen Halle muss dort als
-              Netzwerkdrucker eingerichtet sein.
-            </p>
-          </div>
-        </section>
-      </Gruppe>
-
-      <Gruppe id="anzeigen">
-        {/* Court-Monitor */}
-        <section
-          id="section-court-monitor"
-          className="flex flex-col gap-2 scroll-mt-24"
-        >
-          <SectionHeader icon={Monitor}>Court-Monitor</SectionHeader>
-          <p className="text-xs text-slate-500">
-            TV-Anzeige am Spielfeld (Raspberry Pi): Werbung im Leerlauf, die
-            Match-Ansicht sobald ein Spiel aufs Feld kommt. Die Monitor-Adressen
-            stehen auf der Tablet-Spielzettel-Seite.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={cmEnabled}
-              onChange={(e) => setCmEnabled(e.currentTarget.checked)}
-            />
-            Court-Monitor aktivieren
-          </label>
-
-          {cmEnabled && (
-            <div className="mt-1 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-4">
-              {/* Werbebilder */}
-              <div className="flex flex-col gap-2">
-                <span className="text-sm font-medium text-slate-600">
-                  Werbebilder
-                </span>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmAds}
-                    onChange={(e) => setCmAds(e.currentTarget.checked)}
-                  />
-                  Werbung im Leerlauf anzeigen
-                </label>
-                <p className="text-xs text-slate-500">
-                  {cmAds
-                    ? "Werden im Leerlauf nacheinander gezeigt – ein gemeinsamer Satz für alle Felder."
-                    : "Aus: Ein freies Feld zeigt eine neutrale Leerlauf-Seite statt der Werbung."}
-                </p>
-                {ads.length > 0 && (
-                  <ul className="flex flex-col gap-1">
-                    {ads.map((ad, i) => (
-                      <li
-                        key={ad.file}
-                        className="flex flex-col gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"
-                      >
-                       <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={ad.label}
-                          placeholder={`Werbebild ${i + 1}`}
-                          maxLength={80}
-                          onChange={(e) => {
-                            // Optimistisch lokal anwenden, damit der Operator
-                            // beim Tippen direkt sieht; auf Blur persistieren.
-                            const v = e.currentTarget.value;
-                            setAds((prev) =>
-                              prev.map((a) =>
-                                a.file === ad.file ? { ...a, label: v } : a,
-                              ),
-                            );
-                          }}
-                          onBlur={(e) => {
-                            void setCourtAdLabel(
-                              ad.file,
-                              e.currentTarget.value.trim(),
-                            );
-                          }}
-                          className="flex-1 min-w-0 rounded border border-transparent bg-transparent
-                                     px-1.5 py-0.5 text-sm text-slate-700 placeholder:text-slate-400
-                                     focus:border-slate-300 focus:bg-white focus:outline-none"
-                        />
-                        <label
-                          className="flex flex-shrink-0 items-center gap-1 text-xs text-slate-500"
-                          title="Auch klein in der oberen Leiste der Anzeigeseiten zeigen (neben dem Turnierlogo)"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={ad.in_bar}
-                            onChange={(e) => {
-                              const on = e.currentTarget.checked;
-                              setAds((prev) =>
-                                prev.map((a) =>
-                                  a.file === ad.file ? { ...a, in_bar: on } : a,
-                                ),
-                              );
-                              void setCourtAdBar(ad.file, on);
-                            }}
-                          />
-                          Leiste
-                        </label>
-                        <label
-                          className="flex flex-shrink-0 items-center gap-1 text-xs text-slate-500"
-                          title="In der Stream-Werbung (OBS) zeigen — ohne Häkchen erscheint das Bild nicht im Stream"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={ad.in_stream}
-                            onChange={(e) => {
-                              const on = e.currentTarget.checked;
-                              setAds((prev) =>
-                                prev.map((a) =>
-                                  a.file === ad.file ? { ...a, in_stream: on } : a,
-                                ),
-                              );
-                              void setCourtAdStream(ad.file, on);
-                            }}
-                          />
-                          Stream
-                        </label>
-                        <button
-                          onClick={() => void deleteAd(ad.file)}
-                          title="Werbebild entfernen"
-                          className="rounded p-1 text-slate-400 transition-colors
-                                     hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                       </div>
-                       {/* Anzeige im Leerlauf-Vollbild (Spec
-                           werbung-hintergrund-und-feld): Hintergrundfarbe und
-                           Feldbezeichnung je Bild, daneben eine Vorschau — der
-                           Turnierleiter soll das Ergebnis vor dem Turnier
-                           sehen, nicht erst auf dem Hallenbildschirm. */}
-                       <div className="flex flex-wrap items-center gap-3 pl-1 text-xs text-slate-500">
-                         <label className="flex items-center gap-1.5" title="Hintergrund hinter diesem Bild im Leerlauf-Vollbild">
-                           <input
-                             type="color"
-                             value={ad.bg || "#000000"}
-                             onChange={(e) => {
-                               // Nur lokal mitziehen: React bildet `onChange` auf
-                               // das `input`-Ereignis ab, das WebView2 waehrend
-                               // des Ziehens im Farbdialog fortlaufend feuert.
-                               // Jeder Schreibvorgang waere ein volles
-                               // Lesen-Aendern-Schreiben der Stil-Datei.
-                               const farbe = e.currentTarget.value.toLowerCase();
-                               setAds((prev) =>
-                                 prev.map((a) =>
-                                   a.file === ad.file ? { ...a, bg: farbe } : a,
-                                 ),
-                               );
-                             }}
-                             onBlur={(e) => {
-                               // Persistiert wird beim Verlassen — wie beim
-                               // Label-Feld daneben. Schlaegt es fehl, gewinnt
-                               // die Platte: Der optimistische Stand wird
-                               // zurueckgeholt, statt eine Farbe anzuzeigen,
-                               // die nirgends steht.
-                               const farbe = e.currentTarget.value.toLowerCase();
-                               void setCourtAdStyle(ad.file, farbe, ad.show_court)
-                                 .catch(() => void ladeAds());
-                             }}
-                             className="h-6 w-8 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
-                           />
-                           Hintergrund
-                         </label>
-                         <label
-                           className="flex items-center gap-1"
-                           title="Feldbezeichnung über der Werbung zeigen — das Bild wird dafür etwas verkleinert"
-                         >
-                           <input
-                             type="checkbox"
-                             checked={ad.show_court}
-                             onChange={(e) => {
-                               const on = e.currentTarget.checked;
-                               setAds((prev) =>
-                                 prev.map((a) =>
-                                   a.file === ad.file ? { ...a, show_court: on } : a,
-                                 ),
-                               );
-                               void setCourtAdStyle(
-                                 ad.file,
-                                 ad.bg || "#000000",
-                                 on,
-                               ).catch(() => void ladeAds());
-                             }}
-                           />
-                           Feld zeigen
-                         </label>
-                         <span
-                           className="flex items-center rounded border border-slate-300 px-2 py-0.5"
-                           style={{
-                             backgroundColor: ad.bg || "#000000",
-                             color: adSchriftfarbe(ad.bg || "#000000"),
-                           }}
-                           title="So sieht die Feldbezeichnung auf dieser Farbe aus"
-                         >
-                           {ad.show_court ? "Feld 3" : "Vorschau"}
-                         </span>
-                       </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <button
-                  onClick={() => void pickAds()}
-                  className="self-start rounded-lg bg-slate-100 px-3.5 py-1.5 text-sm font-medium
-                             text-slate-700 transition-colors hover:bg-slate-200"
-                >
-                  Werbebild hinzufügen …
-                </button>
-                {adError && <p className="text-xs text-rose-700">{adError}</p>}
-              </div>
-
-              {/* Wechsel-Intervall */}
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-slate-600">
-                  Wechsel-Intervall: {cmInterval} s
-                </span>
-                <input
-                  type="range"
-                  min={3}
-                  max={30}
-                  step={1}
-                  value={cmInterval}
-                  onChange={(e) => setCmInterval(Number(e.currentTarget.value))}
-                  className="w-full"
-                />
-              </label>
-
-              {/* Anzeige-Optionen */}
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-medium text-slate-600">
-                  Anzeige
-                </span>
-                {/* Live-Vorschau: aktualisiert sich mit jeder Checkbox. */}
-                <MonitorPreview
-                  showDiscipline={cmDiscipline}
-                  showRound={cmRound}
-                  showMatchNumber={cmMatchNumber}
-                  showTimer={cmTimer}
-                  showMatchClock={cmMatchClock}
-                />
-                <p className="mb-1 text-xs text-slate-500">
-                  Vorschau – ändert sich mit den Häkchen. Der Pausen-Countdown
-                  erscheint am Monitor nur während einer Spielpause.
-                </p>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmDiscipline}
-                    onChange={(e) => setCmDiscipline(e.currentTarget.checked)}
-                  />
-                  Disziplin in der Kopfzeile
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmRound}
-                    onChange={(e) => setCmRound(e.currentTarget.checked)}
-                  />
-                  Runde in der Fußzeile
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmMatchNumber}
-                    onChange={(e) => setCmMatchNumber(e.currentTarget.checked)}
-                  />
-                  Spielnummer in der Fußzeile
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmMatchClock}
-                    onChange={(e) => setCmMatchClock(e.currentTarget.checked)}
-                  />
-                  Spieldauer in der Kopfzeile (Stoppuhr)
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmTimer}
-                    onChange={(e) => setCmTimer(e.currentTarget.checked)}
-                  />
-                  Pausen-Countdown (Retro-Klappanzeige)
-                </label>
-                {/* Plätze am Namen (ADR 0070): Die Anordnung gilt am
-                    Feld-Monitor. Was kein Platz nutzt, verlässt den Server gar
-                    nicht — auch Tafel, Übersicht und Kombi bekommen Nation
-                    bzw. Verein nur, wenn hier ein Platz sie zeigt. Den Stil
-                    wählt man je Monitor im Court-Monitor-Panel. */}
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <span className="w-36 shrink-0">Vor dem Namen</span>
-                  <select
-                    value={cmDavor}
-                    onChange={(e) => setCmDavor(e.currentTarget.value as NamenDavor)}
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                  >
-                    <option value="flagge">Nation (Flagge)</option>
-                    <option value="logo">Vereinslogo</option>
-                    <option value="ohne">ohne</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <span className="w-36 shrink-0">Unter dem Namen</span>
-                  <select
-                    value={cmDarunter}
-                    onChange={(e) =>
-                      setCmDarunter(e.currentTarget.value as NamenDarunter)
-                    }
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                  >
-                    <option value="verein">Vereinsname</option>
-                    <option value="nation">Nation (Text)</option>
-                    <option value="ohne">ohne</option>
-                  </select>
-                </label>
-                {/* Stream-Einblendung (OBS): eigenes Publikum, eigene Schalter —
-                    unabhängig von den Plätzen am Feld-Monitor, serverseitig
-                    gefiltert (ADR 0069/0070). */}
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmStreamNation}
-                    onChange={(e) => setCmStreamNation(e.currentTarget.checked)}
-                  />
-                  Stream-Einblendung: Flagge zeigen
-                </label>
-                <label className="flex items-center gap-2 text-sm text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={cmStreamVerein}
-                    onChange={(e) => setCmStreamVerein(e.currentTarget.checked)}
-                  />
-                  Stream-Einblendung: Verein zeigen
-                </label>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Vereins-Anzeige (turnierweit, TL-Web + Tablet) */}
-        <section
-          id="section-vereine"
-          className="flex flex-col gap-2 scroll-mt-24"
-        >
-          <SectionHeader icon={Image}>Vereine anzeigen</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Zeigt in der <strong>Turnierleitungssicht</strong> und auf dem{" "}
-            <strong>Tablet-Spielzettel</strong> optional den Verein zu jedem
-            Spieler. Gilt <strong>turnierweit</strong> für alle Geräte, nicht je
-            Gerät. Standardmäßig aus. Die Tablets übernehmen die Änderung beim
-            nächsten Neuladen.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={showClubNames}
-              onChange={(e) => setShowClubNames(e.currentTarget.checked)}
-            />
-            Vereinsnamen anzeigen
-          </label>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={showClubLogos}
-              onChange={(e) => setShowClubLogos(e.currentTarget.checked)}
-            />
-            Vereinslogos anzeigen
-          </label>
-          <p className="text-xs text-slate-500">
-            Die Logos kommen aus dem badhub-Bestand (wie auf der Siegerliste). Zu
-            einem Verein ohne hinterlegtes Logo bleibt die Zeile ohne Wappen.
-          </p>
-        </section>
-
-        {/* Ballzähler am Zähl-Tablet (Spec tablet-ballzaehler) */}
-        <section
-          id="section-ballzaehler"
-          className="flex flex-col gap-2 scroll-mt-24"
-        >
-          <SectionHeader icon={Target}>Ballzähler</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Am <strong>Zähl-Tablet</strong> erscheint in der Kopfzeile ein
-            Zähler für die verbrauchten Bälle. Die Zahl geht mit dem Ergebnis
-            nach <strong>BTP</strong>; die Turnierleitungssicht zeigt sie und
-            lässt sie beim Eintragen oder Korrigieren eines Ergebnisses
-            angeben. Standardmäßig aus. Die Tablets übernehmen die Änderung
-            mit der nächsten Spielzuweisung.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={shuttleCounter}
-              onChange={(e) => setShuttleCounter(e.currentTarget.checked)}
-            />
-            Bälle am Tablet zählen
-          </label>
-        </section>
-
-        {/* Behandlungspause (Spec verletzungsunterbrechung, ADR 0095) */}
-        <section
-          id="section-behandlungspause"
-          className="flex flex-col gap-2 scroll-mt-24"
-        >
-          <SectionHeader icon={Stethoscope}>Behandlungspause</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Nach ✚ am <strong>Zähl-Tablet</strong> zählt eine Uhr die
-            Behandlung hoch. Nach der <strong>Richtzeit</strong> wird sie rot
-            und zeigt „Richtzeit überschritten", ebenso das Badge in der
-            Turnierleitungssicht. Die Richtzeit ist eine Turnier-Vorgabe, keine
-            Regel: Die Uhr zählt weiter, die Pause endet nur mit
-            „Weiterspielen". Die Tablets übernehmen die Änderung mit der
-            nächsten Spielzuweisung.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            Richtzeit
-            <input
-              type="number"
-              min={1}
-              max={30}
-              step={1}
-              value={richtzeitMin}
-              onChange={(e) => setRichtzeitMin(e.currentTarget.value)}
-              className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-sm"
-            />
-            Minuten
-            {richtzeitMin.trim() !== "" &&
-              (Number(richtzeitMin) < 1 || Number(richtzeitMin) > 30) && (
-                <span className="text-xs text-amber-700">1 bis 30 — wird angepasst</span>
-              )}
-          </label>
-        </section>
-
-        {/* Hallen-Check-In (ADR 0009). Die id ist der Sprungpunkt aus dem
-            ausgegrauten Menüpunkt „Check-In" in der Seitenleiste. */}
-        <section id="section-check-in" className="flex flex-col gap-2 scroll-mt-24">
-          <SectionHeader icon={Users}>Hallen-Check-In</SectionHeader>
-          <p className="text-xs text-slate-500">
-            Spieler bestätigen vor Beginn ihrer Spielklasse über eine Webseite
-            selbst, dass sie in der Halle sind — du siehst dann schon vor der
-            Auslosung, wer fehlt. Die Adresse verteilst du per QR-Aushang in der
-            Halle. Braucht Internet; ohne Verbindung läuft das Turnier
-            unverändert weiter.
-          </p>
-          <label className="flex items-center gap-2 text-sm text-slate-600">
-            <input
-              type="checkbox"
-              checked={ciEnabled}
-              onChange={(e) => setCiEnabled(e.currentTarget.checked)}
-            />
-            Hallen-Check-In aktivieren
-          </label>
-
-          {ciEnabled && (
-            <div className="mt-1 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">
-                Die Turnier-Kennung kommt aus Abschnitt „1 · Liveticker-Ziel".
-              </p>
-
-              <label className="flex flex-col gap-1 text-sm text-slate-600">
-                <span>Namen in der „Es fehlen noch"-Ansage</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  className="w-24 rounded-lg border border-slate-300 px-3 py-2"
-                  value={ciMissingMax}
-                  onChange={(e) => setCiMissingMax(e.currentTarget.value)}
-                />
-                <span className="text-xs text-slate-500">
-                  Bis zu so vielen fehlenden Spielern werden die Namen
-                  vorgelesen. Darüber sagt die Ansage nur die Anzahl — sonst
-                  läuft sie kurz nach Öffnung des Check-Ins minutenlang.
-                </span>
-              </label>
-            </div>
-          )}
         </section>
       </Gruppe>
 
       <Gruppe id="diagnose">
         {/* Diagnose */}
-        <section className="flex flex-col gap-2">
+        <section id="section-diagnose" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Stethoscope}>Diagnose</SectionHeader>
           <label className="flex items-start gap-2 text-sm text-slate-600">
             <input
@@ -3617,7 +1885,7 @@ export function SetupWizard({
         {saveError && <p className="text-sm text-rose-700">{saveError}</p>}
         {saved && isSettings && (
           <p className="flex items-center gap-1.5 text-sm text-emerald-700">
-            <Check size={16} /> Gespeichert – Liveticker neu gestartet.
+            <Check size={16} /> Gespeichert – Übertragung neu gestartet.
           </p>
         )}
 
@@ -3632,7 +1900,7 @@ export function SetupWizard({
               ? "Wird gespeichert …"
               : "Wird gestartet …"
             : isSettings
-              ? "Speichern"
+              ? "Speichern & neu starten"
               : "Speichern & Liveticker starten"}
         </button>
       </div>
