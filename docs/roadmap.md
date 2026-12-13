@@ -674,8 +674,8 @@ gilt nur für Installationen, die schon vor v0.9.6 im Einsatz waren.
 
 - **Einstellungen entschlacken: Reiter, Vorlagen, Einrichtungsassistent** — Spec:
   [features/einstellungen-entschlacken.md](features/einstellungen-entschlacken.md)
-  (**freigegeben 13.12.2026**, ADR 0111; **in Umsetzung:** 1a Teil-Schreiben v0.9.486, 1b Reiter
-  v0.9.487, 1c Handbuch, 2 Vorlagen v0.9.488). Anlass: Nutzer fühlen sich von der Einstellungsseite
+  (**freigegeben 13.12.2026**, ADR 0111; **umgesetzt:** 1a Teil-Schreiben v0.9.486, 1b Reiter
+  v0.9.487, 1c Handbuch, 2 Vorlagen v0.9.488, 3 Assistent v0.9.489; offen: Tag, Feldtest). Anlass: Nutzer fühlen sich von der Einstellungsseite
   überfordert. Einstellungen wandern zum Reiter ihrer Funktion (neu: „Spielbetrieb“), Reiter
   sind nie mehr ausgegraut, Suchfeld; vier Vorlagen (Zähl-Tablets, Zähl-Tablets und Ansage,
   Großes Turnier, Punktspiel) mit Vorschau; Assistent beim ersten Start. Fünf PRs: 1a Herauslösen +

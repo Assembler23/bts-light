@@ -1,10 +1,14 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   Cloud,
   Database,
   Image,
   Info,
+  LayoutTemplate,
+  Megaphone,
   KeyRound,
   type LucideIcon,
   Server,
@@ -29,11 +33,26 @@ import {
   testBtp,
   tpDateiFinden,
   tpFileCheck,
+  getStatus,
+  vorlageAnwenden,
+  vorlageVorschau,
 } from "../api";
 import { tpInfoText, tpSucheText, tpWahl } from "../io/tpWahl.mjs";
 import { CopyBadgeButton } from "../components/CopyBadgeButton";
 import { EinstellungsSuche, Wegweiser } from "../components/EinstellungsSuche";
-import { VorlagenWahl } from "../components/VorlagenWahl";
+import { VORLAGEN, VorlagenWahl, VorschauTabelle } from "../components/VorlagenWahl";
+import {
+  istVorlage,
+  naechster,
+  quelleFuerArt,
+  quellenFuer,
+  schritte,
+  startSchritt,
+  verbindungsVorschlag,
+  voriger,
+  type AssistentArt,
+  type AssistentSchritt,
+} from "../io/assistentSchritte.mjs";
 import type { NavView } from "../components/SideNav";
 import {
   badhubUrlFuer,
@@ -46,6 +65,7 @@ import {
   extractTournamentGuid,
   isTournamentGuid,
   shortTournamentGuid,
+  wirksameTurnierGuid,
 } from "../tournamentGuid";
 import type {
   GlobalTeil,
@@ -57,6 +77,7 @@ import type {
   QuelleArt,
   ConnectionMode,
   TpFileInfo,
+  VorlagenVorschau,
 } from "../types";
 
 interface Props {
@@ -69,6 +90,10 @@ interface Props {
   onNavigate?: (view: NavView, abschnitt?: string) => void;
   /** Meldet eine von der Vorlage geänderte Config (nur in den Einstellungen). */
   onConfigSaved?: (config: AppConfig) => void;
+  /** Einstellungen: öffnet den Einrichtungsassistenten erneut. */
+  onAssistent?: () => void;
+  /** Assistent, erneut aufgerufen: zurück ohne Speichern. */
+  onAbbrechen?: () => void;
 }
 
 type TestState =
@@ -255,8 +280,37 @@ export function SetupWizard({
   mode = "wizard",
   onNavigate,
   onConfigSaved,
+  onAssistent,
+  onAbbrechen,
 }: Props) {
   const isSettings = mode === "settings";
+  // ── Einrichtungsassistent (Spec einstellungen-entschlacken) ─────────
+  // Im Modus „wizard“ führt die Seite in Schritten; jeder Schritt zeigt nur
+  // seine Abschnitte. Frisch installiert ist „Zähl-Tablets“ vorgewählt, beim
+  // erneuten Aufruf „Ohne Vorlage“ (nichts wird umgeschaltet).
+  const [art, setArt] = useState<AssistentArt>(() =>
+    initialConfig.slave_mode
+      ? "ansage_pc"
+      : initialConfig.badhub.password
+        ? "ohne"
+        : initialConfig.quelle === "punktspiel"
+          ? "punktspiel"
+          : "zaehl_tablets",
+  );
+  const [schritt, setSchritt] = useState<AssistentSchritt>(() =>
+    startSchritt({
+      hatPasswort: Boolean(initialConfig.badhub.password),
+      guidFehlt: wirksameTurnierGuid(initialConfig) === "",
+      slave: Boolean(initialConfig.slave_mode),
+    }),
+  );
+  const folge = schritte(art);
+  /** Zeigt ein Abschnitt im aktuellen Schritt? In den Einstellungen immer. */
+  const zeig = (...s: AssistentSchritt[]) => isSettings || s.includes(schritt);
+  /** Vorschau der gewählten Vorlage für die Zusammenfassung. */
+  const [assistVorschau, setAssistVorschau] = useState<VorlagenVorschau | null>(null);
+  const [assistFehler, setAssistFehler] = useState("");
+  const [uebertragungLaeuft, setUebertragungLaeuft] = useState(false);
   // Vorauswahl des Verbands aus der gespeicherten Config ableiten – damit die
   // Einstellungen-Seite das tatsächlich aktive Ziel zeigt (nicht stur BVBB).
   // Systemunabhängig: ein Testturnier behält seine Verbandszuordnung.
@@ -834,7 +888,77 @@ export function SetupWizard({
     }
   }
 
+  /** Was „Speichern“ noch sperrt, mit dem Schritt, in dem es steht
+   *  (dieselben Bedingungen wie `canSave`). */
+  const fehlt: string[] = [
+    host.trim() === "" && "BTP-Adresse (Turnierquelle)",
+    quelle === "badhub" && badhubTurnier === null && "Kopplung mit dem badhub-Turnier (Turnierquelle)",
+    quelle === "punktspiel" && punktspiel === null && "Kopplung mit dem Punktspiel (Turnierquelle)",
+    isManual &&
+      (badhubUrl.trim() === "" || badhubPassword.trim() === "") &&
+      "badhub-Adresse und Passwort (Liveticker)",
+    !slaveMode &&
+      quelleBadhubGuid === null &&
+      !isTournamentGuid(tournamentGuid) &&
+      "Turnier-Kennung (Liveticker)",
+    !lanEnabled && !cloudEnabled && "ein Verbindungsweg für die Tablets (Tablets)",
+  ].filter((x): x is string => Boolean(x));
+
+  /** Im Assistenten nur die Quellen, die zur gewählten Art passen. */
+  const quelleErlaubt = (q: QuelleArt) => isSettings || quellenFuer(art).includes(q);
+
+  /** Art im ersten Schritt wählen: legt Rolle und passende Quelle fest. */
+  function waehleArt(a: AssistentArt) {
+    setArt(a);
+    setSlaveMode(a === "ansage_pc");
+    if (a !== "ansage_pc") {
+      const q = quelleFuerArt(a, quelle);
+      if (q !== quelle) {
+        setKopplungsCode("");
+        setQuelle(q);
+      }
+    }
+  }
+
+  function weiter() {
+    const n = naechster(folge, schritt);
+    if (!n) return;
+    // Beim Verlassen der Quelle den Verbindungsweg vorschlagen (BTP → LAN,
+    // badhub → Cloud) — nur wenn die Quelle hier geändert wurde, sonst
+    // bliebe z. B. ein bewusstes „nur Cloud“ hinter einer Firmen-Firewall
+    // nicht stehen. Ein bestehendes „LAN + Cloud“ bleibt ohnehin.
+    if (schritt === "quelle" && quelle !== (initialConfig.quelle ?? "btp")) {
+      const v = verbindungsVorschlag(quelle, { lan: lanEnabled, cloud: cloudEnabled });
+      setLanEnabled(v.lan);
+      setCloudEnabled(v.cloud);
+    }
+    setSchritt(n);
+  }
+
+  function zurueck() {
+    const v = voriger(folge, schritt);
+    if (v) setSchritt(v);
+  }
+
+  // Zusammenfassung: Vorschau der Vorlage mit der geplanten Quelle (noch
+  // nicht gespeichert) und ob die Übertragung läuft.
+  useEffect(() => {
+    if (isSettings || schritt !== "fertig") return;
+    setAssistFehler("");
+    setAssistVorschau(null);
+    void getStatus()
+      .then((st) => setUebertragungLaeuft(st.running))
+      .catch(() => undefined);
+    if (!istVorlage(art)) return;
+    vorlageVorschau(art, quelle)
+      .then(setAssistVorschau)
+      .catch((e) => setAssistFehler(String(e)));
+  }, [isSettings, schritt, art, quelle]);
+
   async function saveAndStart() {
+    // Scheitert im Assistenten die Vorlage nach dem Global-Teil, soll die
+    // Meldung sagen, dass Verbindung und Liveticker schon gespeichert sind.
+    let globalGespeichert = false;
     setSaving(true);
     setSaveError("");
     setSaved(false);
@@ -848,9 +972,19 @@ export function SetupWizard({
         resolvedNamespace = await resolvePairingCode(resolvedNamespace);
         setMasterNamespace(resolvedNamespace);
       }
-      const config = await configTeileSetzen([
+      let config = await configTeileSetzen([
         { abschnitt: "global", ...buildGlobal(), master_namespace: resolvedNamespace },
       ]);
+      globalGespeichert = true;
+      // Assistent: erst jetzt, mit gespeicherter Quelle und Rolle, die
+      // gewählte Vorlage anwenden — bzw. am Ansage-PC die Ansagen ein.
+      if (!isSettings && istVorlage(art)) {
+        config = (await vorlageAnwenden(art)).config;
+      } else if (!isSettings && art === "ansage_pc") {
+        config = await configTeileSetzen([
+          { abschnitt: "schalter", funktion: "ansagen", an: true },
+        ]);
+      }
       // Sync sauber neu starten, damit ein geänderter Modus (LAN/Cloud)
       // sicher übernommen wird – ein laufender Sync würde sonst weiterlaufen.
       // Kurze Pause, damit der alte Tablet-Server den Port freigibt, bevor
@@ -869,7 +1003,11 @@ export function SetupWizard({
         window.setTimeout(() => setSaved(false), 3000);
       }
     } catch (e) {
-      setSaveError(String(e));
+      setSaveError(
+        globalGespeichert && !isSettings
+          ? `Verbindung und Liveticker sind gespeichert, aber die Funktionen konnten nicht gesetzt werden: ${String(e)}. Du kannst sie in den Reitern einschalten oder „Speichern“ erneut drücken.`
+          : String(e),
+      );
       setSaving(false);
     }
   }
@@ -892,6 +1030,97 @@ export function SetupWizard({
         </div>
       </header>
 
+      {!isSettings && (
+        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+          Schritt {folge.indexOf(schritt) + 1} von {folge.length}
+        </p>
+      )}
+
+      {!isSettings && schritt === "art" && (
+        <section className="flex flex-col gap-2">
+          <SectionHeader icon={LayoutTemplate}>Was für ein Turnier?</SectionHeader>
+          <p className="text-xs text-slate-500">
+            Die Wahl schaltet am Ende die passenden Funktionen ein. Alles bleibt
+            danach im Reiter der Funktion frei änderbar.
+          </p>
+          {VORLAGEN.map((v) => (
+            <ChoiceCard
+              key={v.id}
+              icon={LayoutTemplate}
+              title={v.name}
+              description={v.text}
+              active={art === v.id}
+              onClick={() => waehleArt(v.id)}
+            />
+          ))}
+          <ChoiceCard
+            icon={Check}
+            title="Ohne Vorlage"
+            description="Nur Liveticker und Verbindung einrichten; Funktionen schaltest du später selbst ein."
+            active={art === "ohne"}
+            onClick={() => waehleArt("ohne")}
+          />
+          <ChoiceCard
+            icon={Megaphone}
+            title="Zusätzlicher Ansage-PC"
+            description="Dieser PC sagt nur an (zweite Halle) und hängt am Turnier-PC."
+            active={art === "ansage_pc"}
+            onClick={() => waehleArt("ansage_pc")}
+          />
+          {initialConfig.badhub.password && slaveMode !== Boolean(initialConfig.slave_mode) && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              {slaveMode
+                ? "Achtung: Dieser PC ist bisher der Turnier-PC. Als Ansage-PC steuert er kein Turnier mehr."
+                : "Achtung: Dieser PC ist bisher ein Ansage-PC. Mit einer Vorlage wird er zum Turnier-PC."}
+            </p>
+          )}
+        </section>
+      )}
+
+      {!isSettings && schritt === "fertig" && (
+        <section className="flex flex-col gap-2">
+          <SectionHeader icon={Check}>Zusammenfassung</SectionHeader>
+          {istVorlage(art) ? (
+            <>
+              <p className="text-sm text-slate-600">
+                Vorlage <strong>{VORLAGEN.find((v) => v.id === art)?.name}</strong>{" "}
+                — diese Funktionen werden beim Fertigstellen gesetzt:
+              </p>
+              {assistVorschau && <VorschauTabelle vorschau={assistVorschau} />}
+            </>
+          ) : (
+            <p className="text-sm text-slate-600">
+              Ohne Vorlage — keine Funktion wird umgeschaltet. Einschalten kannst
+              du sie später im Reiter der Funktion.
+            </p>
+          )}
+          {assistFehler && <p className="text-sm text-rose-700">{assistFehler}</p>}
+          {uebertragungLaeuft && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Die Übertragung läuft — „Fertig“ startet sie neu. Tablets und
+              Monitore verbinden sich dabei kurz neu.
+            </p>
+          )}
+        </section>
+      )}
+
+      {!isSettings && !naechster(folge, schritt) && fehlt.length > 0 && (
+        <p className="text-sm text-rose-700">
+          Es fehlt noch: {fehlt.join(" · ")} — geh mit „Zurück“ zum Schritt.
+        </p>
+      )}
+
+      {isSettings && onAssistent && (
+        <button
+          type="button"
+          onClick={onAssistent}
+          className="flex items-center gap-2 self-start rounded-lg border border-slate-300 px-3 py-1.5
+                     text-sm text-slate-700 hover:bg-slate-50"
+        >
+          <LayoutTemplate size={15} /> Einrichtungsassistent starten
+        </button>
+      )}
+
       {isSettings && onNavigate && (
         <>
           <EinstellungsSuche onNavigate={onNavigate} />
@@ -906,9 +1135,11 @@ export function SetupWizard({
         </>
       )}
 
+      {isSettings || (schritt !== "art" && schritt !== "fertig") ? (
       <Gruppe id="grundlagen">
         {/* Ansage-Slave-Modus: macht diese Instanz zum reinen Ansage-Rechner für
             eine zweite Halle (nur BTP lesen + ansagen). */}
+        {zeig("ansage_pc") && (
         <section id="section-rolle" className="scroll-mt-24 rounded-xl border border-violet-300 bg-violet-50 p-4">
           <label className="flex items-start gap-2.5 text-sm">
             <input
@@ -1050,7 +1281,10 @@ export function SetupWizard({
           )}
         </section>
 
+        )}
+
         {/* Schritt 1: Verband / Ziel */}
+        {zeig("liveticker") && (
         <section id="section-liveticker" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Target}>1 · Liveticker-Ziel</SectionHeader>
           {PRESETS.map((preset) => {
@@ -1183,8 +1417,11 @@ export function SetupWizard({
             />
           )}
         </section>
+        )}
 
         {/* Turnierlogo (badhub-Liveticker) */}
+
+        {isSettings && (
         <section id="section-logo" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Image}>Turnierlogo (optional)</SectionHeader>
           <p className="text-sm text-slate-600">
@@ -1252,14 +1489,17 @@ export function SetupWizard({
           )}
           {logoError && <p className="text-xs text-rose-700">{logoError}</p>}
         </section>
+        )}
 
         {/* Turnierquelle (Paket L2): BTP wie bisher oder ein in badhub
             organisiertes Turnier. Am Slave nur bei schon gewähltem badhub-Turnier
             (Standby-PC, Paket S2) — ein BTP-Slave sieht den Abschnitt wie bisher nicht. */}
-        {(!slaveMode || quelle === "badhub") && (
+
+        {zeig("quelle") && (!slaveMode || quelle === "badhub") && (
           <section id="section-quelle" className="flex flex-col gap-3 scroll-mt-24">
             <SectionHeader icon={Database}>Turnierquelle</SectionHeader>
             <div className="grid gap-2 sm:grid-cols-3">
+              {quelleErlaubt("btp") && (
               <ChoiceCard
                 icon={Server}
                 title="BTP"
@@ -1267,6 +1507,8 @@ export function SetupWizard({
                 active={quelle === "btp"}
                 onClick={() => setQuelle("btp")}
               />
+              )}
+              {quelleErlaubt("badhub") && (
               <ChoiceCard
                 icon={Cloud}
                 title="badhub-Turnier"
@@ -1281,7 +1523,8 @@ export function SetupWizard({
                   if (quelle !== "badhub" && !slaveMode) setCloudEnabled(true);
                 }}
               />
-              {!slaveMode && (
+              )}
+              {!slaveMode && quelleErlaubt("punktspiel") && (
                 <ChoiceCard
                   icon={Users}
                   title="Punktspiel"
@@ -1481,7 +1724,9 @@ export function SetupWizard({
         )}
 
         {/* Schritt 2: BTP-Verbindung */}
-        {quelle === "btp" && (
+        {(zeig("quelle") ||
+          (!isSettings && schritt === "ansage_pc" && masterNamespace.trim() === "")) &&
+          quelle === "btp" && (
         <section id="section-btp" className="flex scroll-mt-24 flex-col gap-3">
           <SectionHeader icon={Server}>2 · BTP-Verbindung</SectionHeader>
           <Field
@@ -1550,7 +1795,7 @@ export function SetupWizard({
         {/* TP-Datei an badhub (Spec tp-datei-upload, L1): die offene Turnierdatenbank,
             gebunden an die Turnier-GUID zum Zeitpunkt der Wahl. Gesendet wird im
             Dashboard; im Slave-Modus gibt es den Abschnitt nicht (nur der Master lädt hoch). */}
-        {!slaveMode && quelle === "btp" && (
+        {isSettings && !slaveMode && quelle === "btp" && (
           <section id="section-tp-datei" className="flex flex-col gap-2 scroll-mt-24">
             <SectionHeader icon={Database}>TP-Datei (Turnierdatenbank)</SectionHeader>
             <p className="text-xs text-slate-500">
@@ -1787,7 +2032,7 @@ export function SetupWizard({
         )}
 
         {/* Schritt 3: Badhub (nur manuell) */}
-        {isManual && (
+        {zeig("liveticker") && isManual && (
           <section className="flex flex-col gap-3">
             <SectionHeader icon={KeyRound}>3 · Badhub-Zugang</SectionHeader>
             <div className="flex gap-2.5 rounded-xl border border-sky-200 bg-sky-50 p-3.5 text-sm text-sky-900">
@@ -1827,6 +2072,7 @@ export function SetupWizard({
         )}
 
         {/* Tablet-Verbindung */}
+        {zeig("tablets") && (
         <section id="section-tablet-verbindung" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Wifi}>Tablet-Verbindung</SectionHeader>
           <p className="text-xs text-slate-500">
@@ -1864,8 +2110,11 @@ export function SetupWizard({
             </p>
           )}
         </section>
+        )}
       </Gruppe>
+      ) : null}
 
+      {isSettings && (
       <Gruppe id="diagnose">
         {/* Diagnose */}
         <section id="section-diagnose" className="flex scroll-mt-24 flex-col gap-2">
@@ -1885,6 +2134,7 @@ export function SetupWizard({
           </label>
         </section>
       </Gruppe>
+      )}
 
       {/* Speichern-Leiste klebt unten: Wer mitten auf der Seite etwas
           ändert, sieht den Knopf, ohne ans Ende zu scrollen — vergessenes
@@ -1900,6 +2150,42 @@ export function SetupWizard({
           </p>
         )}
 
+        {!isSettings && (naechster(folge, schritt) || voriger(folge, schritt) || onAbbrechen) && (
+          <div className="flex items-center gap-2">
+            {onAbbrechen && (
+              <button
+                type="button"
+                onClick={onAbbrechen}
+                className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"
+              >
+                Abbrechen
+              </button>
+            )}
+            <span className="flex-1" />
+            {voriger(folge, schritt) && (
+              <button
+                type="button"
+                onClick={zurueck}
+                className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-sm
+                           hover:bg-slate-50"
+              >
+                <ArrowLeft size={15} /> Zurück
+              </button>
+            )}
+            {naechster(folge, schritt) && (
+              <button
+                type="button"
+                onClick={weiter}
+                className="flex items-center gap-1 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium
+                           text-white hover:bg-slate-900"
+              >
+                Weiter <ArrowRight size={15} />
+              </button>
+            )}
+          </div>
+        )}
+
+        {(isSettings || !naechster(folge, schritt)) && (
         <button
           onClick={saveAndStart}
           disabled={!canSave || saving}
@@ -1914,6 +2200,7 @@ export function SetupWizard({
               ? "Speichern & neu starten"
               : "Speichern & Liveticker starten"}
         </button>
+        )}
       </div>
     </main>
   );

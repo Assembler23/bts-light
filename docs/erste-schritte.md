@@ -89,10 +89,33 @@ stehen.
 
 ## Schritt 3 — Der erste Start
 
-Beim ersten Start öffnet sich **„BTS Light einrichten"** — derselbe Bildschirm,
-den du später als **Einstellungen** wiederfindest.
-<!-- pruef: "BTS Light einrichten" in src/pages/SetupWizard.tsx --> Drei Dinge trägst du jetzt
-ein, alles andere kannst du zunächst überspringen:
+Beim ersten Start öffnet sich der Einrichtungsassistent **„BTS Light
+einrichten"**. Er führt in höchstens fünf Schritten durch das Nötigste; mit
+**Weiter** und **Zurück** blätterst du.
+<!-- pruef: "BTS Light einrichten" in src/pages/SetupWizard.tsx -->
+
+1. **Was für ein Turnier?** — wähle eine Vorlage: **Zähl-Tablets**,
+   **Zähl-Tablets und Ansage**, **Großes Turnier** oder **Punktspiel**. Sie
+   schaltet am Ende die passenden Funktionen ein (welche, steht in den
+   [Einstellungen › Vorlagen](einstellungen.md#vorlagen)). **Ohne Vorlage**
+   schaltet nichts um. **Zusätzlicher Ansage-PC** ist der kurze Weg für einen
+   zweiten PC, der nur ansagt: Code des Turnier-PCs eintragen, fertig.
+   <!-- pruef: "Was für ein Turnier?" in src/pages/SetupWizard.tsx -->
+   <!-- pruef: "Zusätzlicher Ansage-PC" in src/pages/SetupWizard.tsx -->
+2. **Turnierquelle** — BTP (mit Verbindungstest), badhub-Turnier oder
+   Punktspiel; die Vorlage „Punktspiel“ legt die Quelle fest.
+3. **Liveticker** — Verband und Turnier.
+4. **Tablets** — LAN, Cloud oder beides.
+5. **Zusammenfassung** — was die Vorlage einschaltet, dann **Speichern &
+   Liveticker starten**.
+
+Ist der Zugang schon eingerichtet und fehlt nur die Turnier-Kennung (neues
+Turnier), öffnet sich der Assistent gleich beim Liveticker-Schritt. Später
+startest du ihn unter **Einstellungen › Einrichtungsassistent starten** erneut;
+deine Werte sind dann vorausgefüllt, und „Ohne Vorlage“ ist vorgewählt.
+<!-- pruef: "Einrichtungsassistent starten" in src/pages/SetupWizard.tsx -->
+
+Drei Dinge trägst du dabei ein, alles andere kannst du zunächst überspringen:
 
 1. **Liveticker-Ziel** — deinen Verband anklicken.
 
@@ -127,7 +150,8 @@ weitere Option bewirkt, steht ebenfalls dort.
 
 ## Schritt 4 — Verbindung prüfen
 
-Drück im Abschnitt „BTP-Verbindung" auf **Verbindung testen**.
+Drück im Schritt Turnierquelle, Abschnitt „BTP-Verbindung", auf **Verbindung
+testen**.
 <!-- pruef: "Verbindung testen" in src/pages/SetupWizard.tsx -->
 
 - **Erfolg:** Es erscheint der **Name deines Turniers**. Damit ist bewiesen,
