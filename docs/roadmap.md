@@ -672,6 +672,16 @@ gilt nur für Installationen, die schon vor v0.9.6 im Einsatz waren.
 
 ## Spezifiziert (Spec liegt vor, Umsetzung noch nicht begonnen)
 
+- **Einstellungen entschlacken: Reiter, Vorlagen, Einrichtungsassistent** — Spec:
+  [features/einstellungen-entschlacken.md](features/einstellungen-entschlacken.md)
+  (**freigegeben 13.12.2026**, ADR 0111). Anlass: Nutzer fühlen sich von der Einstellungsseite
+  überfordert. Einstellungen wandern zum Reiter ihrer Funktion (neu: „Spielbetrieb“), Reiter
+  sind nie mehr ausgegraut, Suchfeld; vier Vorlagen (Zähl-Tablets, Zähl-Tablets und Ansage,
+  Großes Turnier, Punktspiel) mit Vorschau; Assistent beim ersten Start. Fünf PRs: 1a Herauslösen +
+  Teil-Schreiben → 1b Reiter → 1c Handbuch → 2 Vorlagen → 3 Assistent. Keine Config-Änderung.
+  Folgepunkte: Ansage-Seiten und Dashboard auf Teil-Schreiben umstellen; Wegweiser unter
+  Einstellungen wieder entfernen.
+
 - **Monitoransicht „Begegnung“ für Punktspiele** — Spec:
   [features/punktspiel-monitoransicht.md](features/punktspiel-monitoransicht.md)
   (**freigegeben 28.11.2026**, ADR 0109; **umgesetzt in v0.9.475**, offen: Tag, Feldtest am TV im LAN und
