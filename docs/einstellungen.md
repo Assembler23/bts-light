@@ -138,7 +138,7 @@ Knopf zum Kopieren.
 
 **Verband wählen.** Eine Aufklappliste mit dem Logo jedes Verbands: BVBB,
 BVRP, HBV, BBV (Bayern), BWBV, NBV, BVS (Sachsen), BVR (Rheinland), SBV
-(Saarland), **GR-NO** für Turniere der DBV-Gruppe Nord (etwa die
+(Saarland), BrBV (Bremen), **GR-NO** für Turniere der DBV-Gruppe Nord (etwa die
 Norddeutschen Meisterschaften) und **DBV** für Turniere des Deutschen
 Badminton-Verbands; ganz unten **Anderes Turnier (manuell)**. Die Liste lässt
 sich auch mit den Pfeiltasten bedienen. Die Logos sind eingebaut und
@@ -150,6 +150,7 @@ Turnierseite und Liveticker, und die TP-Datei wird angenommen. Die Wahl
 <!-- pruef: /id: "bvs"/ in src/presets.ts -->
 <!-- pruef: /id: "bvr"/ in src/presets.ts -->
 <!-- pruef: /id: "sbv"/ in src/presets.ts -->
+<!-- pruef: /id: "brbv"/ in src/presets.ts -->
 setzt Adresse und Zugangspasswort des Livetickers automatisch — du musst nichts
 eintippen. Voreingestellt ist BVBB, sofern sich aus einer vorhandenen
 Einrichtung nichts anderes ergibt.

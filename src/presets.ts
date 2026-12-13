@@ -10,6 +10,7 @@
 
 import { badhubUrlFuer, istTestsystem } from "./io/badhubZiel.mjs";
 import logoBbv from "./assets/verbaende/bbv.webp";
+import logoBrbv from "./assets/verbaende/brbv.webp";
 import logoBvbb from "./assets/verbaende/bvbb.webp";
 import logoBvr from "./assets/verbaende/bvr.webp";
 import logoBvrp from "./assets/verbaende/bvrp.webp";
@@ -113,6 +114,15 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    id: "brbv",
+    label: "BrBV – Bremer Badminton-Verband",
+    badhub: {
+      url: PUSH_URL,
+      password: "cfdc260bd9af83100cc44e03",
+      live_url: "https://badhub.de/live?t=brbv",
+    },
+  },
+  {
     id: "gr-no",
     label: "GR-NO – DBV-Gruppe Nord",
     badhub: {
@@ -144,6 +154,7 @@ const LOGOS: Record<string, string> = {
   bvs: logoBvs,
   bvr: logoBvr,
   sbv: logoSbv,
+  brbv: logoBrbv,
   "gr-no": logoGrNo,
   dbv: logoDbv,
 };
