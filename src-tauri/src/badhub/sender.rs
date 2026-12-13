@@ -169,6 +169,10 @@ pub struct SenderTeile {
     /// Wertkopie der Konfiguration zum Zeitpunkt des Starts — wie der
     /// Sync-Zyklus. Ein Speichern der Einstellungen startet beide neu.
     pub config: AppConfig,
+    /// Die geteilte Konfiguration, aus der vor jedem Durchgang der
+    /// Betriebsteil nachgezogen wird (ADR 0111: die Reiter speichern ohne
+    /// Neustart, z. B. den Check-In-Schalter). `None` in Tests.
+    pub geteilt: Option<Arc<Mutex<AppConfig>>>,
     pub transport: Arc<dyn Transport>,
     pub tablet: Arc<TabletState>,
     pub lage: LageSchlitz,
@@ -186,7 +190,8 @@ pub async fn lauf(teile: SenderTeile) {
     let SenderTeile {
         postfach,
         mut teil,
-        config,
+        mut config,
+        geteilt,
         transport,
         tablet,
         lage,
@@ -199,6 +204,9 @@ pub async fn lauf(teile: SenderTeile) {
         // Tablet weitergezählt hat — ein voller Stand soll nie einen
         // älteren Punkt tragen als den, der gerade bekannt ist.
         tablet.apply_tablet_scores(&mut stand);
+        if let Some(geteilt) = &geteilt {
+            config.betrieb_uebernehmen(&geteilt.lock().unwrap_or_else(|e| e.into_inner()));
+        }
         teil.an_badhub_senden(&config, transport.as_ref(), &tablet, stand)
             .await;
         *lage.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -342,6 +350,7 @@ mod tests {
             postfach: postfach.clone(),
             teil: PushTeil::mit_tor(tor),
             config: config(mit_logo),
+            geteilt: None,
             transport: attrappe,
             tablet: Arc::new(TabletState::default()),
             lage: lage.clone(),

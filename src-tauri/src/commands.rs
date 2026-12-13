@@ -614,17 +614,7 @@ fn keep_host_managed_fields(mut incoming: AppConfig, current: &AppConfig) -> App
     // Turnierlogo aus badhub (badhub::logo_abruf): badhub ist Master — das Setup
     // darf es nicht mit seinem Formularstand überschreiben oder entfernen. Nur die
     // Hintergrundfarbe bleibt lokal einstellbar.
-    if current.tournament_logo.von_badhub {
-        let farbe = incoming.tournament_logo.background_color.clone();
-        incoming.tournament_logo = current.tournament_logo.clone();
-        incoming.tournament_logo.background_color = farbe;
-    } else {
-        // Das Setup kann sich nicht selbst zum badhub-Logo erklären
-        incoming.tournament_logo.von_badhub = false;
-        incoming.tournament_logo.badhub_md5.clear();
-        incoming.tournament_logo.eigen_data.clear();
-        incoming.tournament_logo.eigen_mime.clear();
-    }
+    crate::config_teile::logo_schuetzen(&mut incoming.tournament_logo, &current.tournament_logo);
     // Das gekoppelte badhub-Turnier setzt nur die Kopplung im Kern
     // (`badhub_koppeln`), nie das Formular (Paket L2).
     incoming.badhub_turnier = current.badhub_turnier.clone();
@@ -700,14 +690,7 @@ fn keep_host_managed_fields(mut incoming: AppConfig, current: &AppConfig) -> App
     // zurück, hat es diese Änderung nie gesehen: Sein Stand würde die Datei
     // des einen Turniers unter die Kennung des anderen legen. Bei gleichem
     // Zähler gilt die Eingabe des Formulars wie immer.
-    if incoming.tp_upload.stand != current.tp_upload.stand {
-        incoming.tp_upload.path = current.tp_upload.path.clone();
-        incoming.tp_upload.tournament_uuid = current.tp_upload.tournament_uuid.clone();
-        incoming.tp_upload.finden_automatisch = current.tp_upload.finden_automatisch;
-        incoming.tp_upload.stand = current.tp_upload.stand;
-        incoming.tournament_uuid = current.tournament_uuid.clone();
-        incoming.checkin.tournament_uuid = current.checkin.tournament_uuid.clone();
-    }
+    crate::config_teile::tp_stand_schuetzen(&mut incoming, current);
     // Turnier-GUID spiegeln (ADR 0054): Liveticker-Push (tset/sched/tupdate)
     // liest das kanonische Wurzelfeld, Check-In-Meldeliste/Anfangszeiten lesen
     // weiterhin `checkin.tournament_uuid`. `load_from` stellt den Gleichlauf
@@ -739,6 +722,15 @@ pub fn save_config(
         *guard = config.clone();
         (current, config)
     };
+    nach_config_aenderung(&state, &current, &config);
+    Ok(())
+}
+
+/// Was nach jeder Änderung der Konfiguration im laufenden Programm
+/// nachgezogen werden muss — gemeinsam für das Speichern der ganzen Seite
+/// (`save_config`) und das Teil-Schreiben der Reiter (`config_teile_setzen`,
+/// ADR 0111). Die Datei ist zu diesem Zeitpunkt schon geschrieben.
+fn nach_config_aenderung(state: &State<'_, AppState>, current: &AppConfig, config: &AppConfig) {
     // Automatik in den Einstellungen aus ⇒ die TL-Pause ist aufgehoben
     // (`keep_host_managed_fields`). Auch im Laufzeit-Zustand, damit Datei
     // und Arbeitsspeicher nicht auseinanderlaufen, falls kein Sync-Neustart
@@ -755,13 +747,12 @@ pub fn save_config(
     // schieben (Phase 3 der Sponsor-Leiste) — statt sie alle 60 s im Liveticker-
     // `tset` mitzusenden. Nur `.data` vergleichen: `mime`/`background_color`
     // reisen ohnehin nicht zum Endpunkt, eine reine Farb-Änderung soll die (bis
-    // 2 MB) Bilddaten nicht erneut über die Leitung schicken. Vor dem Verschieben
-    // von `config` in den State prüfen.
+    // 2 MB) Bilddaten nicht erneut über die Leitung schicken.
     let logo_changed = config.tournament_logo.data != current.tournament_logo.data;
     // Takt-Upload (Spec `tp-takt-upload`): Wiederanlauf nach Halt, Schalter,
     // vorgezogener Termin bei geändertem Minutenwert — alles aus dem Vergleich
-    // alt/neu, bevor `config` in den State wandert.
-    takt_config_gewechselt(&state.tp_upload, &current, &config);
+    // alt/neu.
+    takt_config_gewechselt(&state.tp_upload, current, config);
     // Schiedsrichter-Schalter sofort wirksam machen: Der Sync-Lauf liest
     // seine Konfiguration nur beim Start, deshalb hält der Roster-Speicher
     // die globalen Schalter — sonst bliebe das Häkchen bis zum nächsten
@@ -783,9 +774,31 @@ pub fn save_config(
     // (Spec monitor-livestand-push, S1).
     state.tablet.bump_overview_rev();
     if logo_changed {
-        push_logo_to_badhub(&state);
+        push_logo_to_badhub(state);
     }
-    Ok(())
+}
+
+/// Schreibt einen oder mehrere Teile der Konfiguration (Spec
+/// `einstellungen-entschlacken`, ADR 0111): Jeder Reiter nennt nur seinen
+/// Teil, der Kern mischt ihn unter der Config-Sperre in den aktuellen Stand.
+/// Die Übertragung startet **nicht** neu — den Betriebsteil holt der
+/// Sync-Takt selbst nach ([`AppConfig::betrieb_uebernehmen`]).
+#[tauri::command]
+pub fn config_teile_setzen(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    teile: Vec<crate::config_teile::ConfigTeil>,
+) -> Result<AppConfig, String> {
+    let (alt, neu) = {
+        let mut guard = state.config.lock().expect("Config-Mutex nicht vergiftet");
+        let alt = guard.clone();
+        let neu = crate::config_teile::teile_anwenden(&alt, teile)?;
+        neu.save_to(&config_path(&app)).map_err(|e| e.to_string())?;
+        *guard = neu.clone();
+        (alt, neu)
+    };
+    nach_config_aenderung(&state, &alt, &neu);
+    Ok(neu)
 }
 
 /// Master-Identität exportieren (ADR 0006): die komplette Konfiguration inkl.
@@ -4039,6 +4052,7 @@ pub(crate) fn start_sync_kern<O: Ort>(app: &O, state: &AppState) -> Result<(), S
                     postfach,
                     teil: crate::sync::PushTeil::mit_tor(sync_tor),
                     config: sync_config.clone(),
+                    geteilt: Some(app_handle.zustand().config.clone()),
                     transport: Arc::new(push::build_client()),
                     tablet: sync_tablet.clone(),
                     lage: push_lage,
@@ -4134,6 +4148,17 @@ pub(crate) fn start_sync_kern<O: Ort>(app: &O, state: &AppState) -> Result<(), S
             )))
         });
         loop {
+            // Betriebsteil aus der GETEILTEN Config (ADR 0111): Die Reiter
+            // speichern ohne Neustart — „Feldvergabe aus“ soll ab diesem
+            // Durchlauf wirken, nicht erst nach Stoppen/Starten.
+            {
+                let st = app_handle.zustand();
+                let geteilt = st
+                    .config
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                sync_config.betrieb_uebernehmen(&geteilt);
+            }
             {
                 let lese = checkin_lese.clone();
                 let cfg = sync_config.clone();

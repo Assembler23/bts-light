@@ -60,3 +60,9 @@ wirkt ein Schalter, wo leben Vorlagen, wie wird der Erststart erkannt.
 - Zwei Schreibweisen bestehen nebeneinander, bis die Ansage-Seiten und das Dashboard umgestellt sind
   (Roadmap); `keep_host_managed_fields` bleibt dafür bestehen.
 - Das Config-Format ändert sich nicht; ältere Versionen lesen die Config unverändert.
+- Anders als das Speichern der ganzen Seite **behält** das Ausschalten der Turnierleitungs-Oberfläche über
+  einen Teil die gekoppelten Geräte (wie schon `tl_web_set_enabled`): Eine Vorlage soll keine Zugänge
+  vernichten. Beim Wiedereinschalten gelten die alten Zugänge wieder.
+- Der Meetingpoint wird nicht nachgezogen; Tablet und TL-Web lesen ihn aber live. Damit beide nie
+  auseinanderlaufen, speichert der Meetingpoint-Abschnitt im Reiter Spielbetrieb **mit** Neustart der
+  Übertragung (wie der Knopf unter Einstellungen).
