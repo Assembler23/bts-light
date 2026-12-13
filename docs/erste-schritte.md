@@ -9,8 +9,8 @@ mit einer knappen Viertelstunde.
   den er über das Netz erreicht.
 - Das **Turnier in BTP**, so wie du es auch sonst führst.
 - Die **Zugangsdaten deines Verbands** für den Liveticker. Bei den
-  voreingestellten Verbänden sind sie bereits hinterlegt — du wählst nur die
-  Kachel.
+  voreingestellten Verbänden sind sie bereits hinterlegt — du wählst nur den
+  Verband aus der Liste.
 - Die **turnier.de-Adresse** deines Turniers. Die volle Adresse genügt, die
   Kennung wird daraus selbst herausgezogen.
 
@@ -107,7 +107,11 @@ einrichten"**. Er führt in höchstens fünf Schritten durch das Nötigste; mit
 3. **Liveticker** — Verband und Turnier.
 4. **Tablets** — LAN, Cloud oder beides.
 5. **Zusammenfassung** — was die Vorlage einschaltet, dann **Speichern &
-   Liveticker starten**.
+   Liveticker starten**. Willst du erst noch etwas vorbereiten, nimm **Nur
+   speichern, Liveticker noch nicht starten**; gestartet wird später oben mit
+   **Starten**. Läuft die Übertragung schon (Assistent erneut aufgerufen),
+   gibt es nur **Speichern & neu starten**.
+   <!-- pruef: "Nur speichern, Liveticker noch nicht starten" in src/pages/SetupWizard.tsx -->
 
 Ist der Zugang schon eingerichtet und fehlt nur die Turnier-Kennung (neues
 Turnier), öffnet sich der Assistent gleich beim Liveticker-Schritt. Später

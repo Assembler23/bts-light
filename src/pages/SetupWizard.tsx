@@ -39,6 +39,7 @@ import {
 } from "../api";
 import { tpInfoText, tpSucheText, tpWahl } from "../io/tpWahl.mjs";
 import { CopyBadgeButton } from "../components/CopyBadgeButton";
+import { VerbandWahl } from "../components/VerbandWahl";
 import { EinstellungsSuche, Wegweiser } from "../components/EinstellungsSuche";
 import { VORLAGEN, VorlagenWahl, VorschauTabelle } from "../components/VorlagenWahl";
 import {
@@ -60,7 +61,7 @@ import {
   istTestsystem,
   istUmschaltbar,
 } from "../io/badhubZiel.mjs";
-import { PRESETS, findPreset, findPresetFor } from "../presets";
+import { findPreset, findPresetFor } from "../presets";
 import {
   extractTournamentGuid,
   isTournamentGuid,
@@ -955,10 +956,14 @@ export function SetupWizard({
       .catch((e) => setAssistFehler(String(e)));
   }, [isSettings, schritt, art, quelle]);
 
-  async function saveAndStart() {
+  /** `starten = false` (nur im Assistenten): speichern, ohne die Übertragung
+   *  zu starten. Lief sie schon, wird sie neu gestartet, damit die Änderungen
+   *  greifen — angehalten wird sie dabei nicht. */
+  async function saveAndStart(starten = true) {
     // Scheitert im Assistenten die Vorlage nach dem Global-Teil, soll die
     // Meldung sagen, dass Verbindung und Liveticker schon gespeichert sind.
     let globalGespeichert = false;
+    let funktionenGesetzt = false;
     setSaving(true);
     setSaveError("");
     setSaved(false);
@@ -985,13 +990,19 @@ export function SetupWizard({
           { abschnitt: "schalter", funktion: "ansagen", an: true },
         ]);
       }
+      funktionenGesetzt = true;
       // Sync sauber neu starten, damit ein geänderter Modus (LAN/Cloud)
       // sicher übernommen wird – ein laufender Sync würde sonst weiterlaufen.
       // Kurze Pause, damit der alte Tablet-Server den Port freigibt, bevor
       // der neue ihn bindet.
-      await stopSync();
-      await new Promise((r) => setTimeout(r, 400));
-      await startSync();
+      const lief = starten
+        ? true
+        : (await getStatus().catch(() => ({ running: false }))).running;
+      if (lief) {
+        await stopSync();
+        await new Promise((r) => setTimeout(r, 400));
+        await startSync();
+      }
       onDone(config);
       // In den Einstellungen bleibt die Seite stehen (Navigation via
       // Seitenleiste) – kurze Bestätigung statt Wechsel ins Dashboard.
@@ -1004,7 +1015,9 @@ export function SetupWizard({
       }
     } catch (e) {
       setSaveError(
-        globalGespeichert && !isSettings
+        funktionenGesetzt
+          ? `Gespeichert, aber die Übertragung ließ sich nicht (neu) starten: ${String(e)}. Starte sie danach oben in der Kopfzeile mit „Starten“.`
+          : globalGespeichert && !isSettings
           ? `Verbindung und Liveticker sind gespeichert, aber die Funktionen konnten nicht gesetzt werden: ${String(e)}. Du kannst sie in den Reitern einschalten oder „Speichern“ erneut drücken.`
           : String(e),
       );
@@ -1097,8 +1110,8 @@ export function SetupWizard({
           {assistFehler && <p className="text-sm text-rose-700">{assistFehler}</p>}
           {uebertragungLaeuft && (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              Die Übertragung läuft — „Fertig“ startet sie neu. Tablets und
-              Monitore verbinden sich dabei kurz neu.
+              Die Übertragung läuft — beim Speichern startet sie neu. Tablets
+              und Monitore verbinden sich dabei kurz neu.
             </p>
           )}
         </section>
@@ -1287,25 +1300,22 @@ export function SetupWizard({
         {zeig("liveticker") && (
         <section id="section-liveticker" className="flex scroll-mt-24 flex-col gap-2">
           <SectionHeader icon={Target}>1 · Liveticker-Ziel</SectionHeader>
-          {PRESETS.map((preset) => {
-            // Die Kacheln zeigen die Adresse des gewählten Systems, damit beim
-            // Testbetrieb sichtbar ist, wohin wirklich gesendet wird.
-            const liveUrl = badhubUrlFuer(preset.badhub.live_url, testAktiv);
-            return (
-              <div key={preset.id} className="flex items-stretch gap-2">
-                <div className="min-w-0 flex-1">
-                  <ChoiceCard
-                    icon={Target}
-                    title={preset.label}
-                    description={liveUrl}
-                    active={presetId === preset.id}
-                    onClick={() => waehleZiel(preset.id)}
-                  />
-                </div>
-                <CopyBadgeButton liveUrl={liveUrl} />
-              </div>
-            );
-          })}
+          {/* Aufklappliste mit Verbandslogo; die Adressen zeigen das gewählte
+              System, damit beim Testbetrieb sichtbar ist, wohin gesendet wird. */}
+          <div className="flex items-stretch gap-2">
+            <VerbandWahl
+              wert={presetId}
+              onWahl={waehleZiel}
+              adresse={(id) =>
+                badhubUrlFuer(findPreset(id)?.badhub.live_url ?? "", testAktiv)
+              }
+            />
+            {!isManual && findPreset(presetId) && (
+              <CopyBadgeButton
+                liveUrl={badhubUrlFuer(findPreset(presetId)!.badhub.live_url, testAktiv)}
+              />
+            )}
+          </div>
 
           {quelleBadhubGuid !== null ? (
             <div className="mt-1 flex flex-col gap-1 text-sm text-slate-600">
@@ -1361,14 +1371,6 @@ export function SetupWizard({
             )}
           </label>
           )}
-
-          <ChoiceCard
-            icon={KeyRound}
-            title="Anderes Turnier (manuell)"
-            description="Badhub-URL und Passwort selbst eintragen"
-            active={isManual}
-            onClick={() => waehleZiel(MANUAL)}
-          />
 
           {/* Testsystem: eigenes badhub mit eigener Datenbank. Bewusst hier
               unter dem Ziel und nicht in einer Entwickler-Ecke – wer damit ein
@@ -2185,9 +2187,20 @@ export function SetupWizard({
           </div>
         )}
 
+        {!isSettings && !uebertragungLaeuft && !naechster(folge, schritt) && (
+          <button
+            type="button"
+            onClick={() => void saveAndStart(false)}
+            disabled={!canSave || saving}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium
+                       text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+          >
+            Nur speichern, Liveticker noch nicht starten
+          </button>
+        )}
         {(isSettings || !naechster(folge, schritt)) && (
         <button
-          onClick={saveAndStart}
+          onClick={() => void saveAndStart()}
           disabled={!canSave || saving}
           className="rounded-lg bg-slate-800 px-4 py-2.5 text-sm font-medium text-white
                      transition-colors hover:bg-slate-900 disabled:opacity-50"
@@ -2196,7 +2209,7 @@ export function SetupWizard({
             ? isSettings
               ? "Wird gespeichert …"
               : "Wird gestartet …"
-            : isSettings
+            : isSettings || uebertragungLaeuft
               ? "Speichern & neu starten"
               : "Speichern & Liveticker starten"}
         </button>

@@ -9,6 +9,18 @@
 // die ausgelieferte App gedacht.
 
 import { badhubUrlFuer, istTestsystem } from "./io/badhubZiel.mjs";
+import logoBbv from "./assets/verbaende/bbv.webp";
+import logoBrbv from "./assets/verbaende/brbv.webp";
+import logoBvbb from "./assets/verbaende/bvbb.webp";
+import logoBvr from "./assets/verbaende/bvr.webp";
+import logoBvrp from "./assets/verbaende/bvrp.webp";
+import logoBvs from "./assets/verbaende/bvs.webp";
+import logoBwbv from "./assets/verbaende/bwbv.webp";
+import logoDbv from "./assets/verbaende/dbv.webp";
+import logoGrNo from "./assets/verbaende/gr-no.webp";
+import logoHbv from "./assets/verbaende/hbv.webp";
+import logoNbv from "./assets/verbaende/nbv.webp";
+import logoSbv from "./assets/verbaende/sbv.webp";
 import type { BadhubConfig } from "./types";
 
 export interface Preset {
@@ -102,6 +114,15 @@ export const PRESETS: Preset[] = [
     },
   },
   {
+    id: "brbv",
+    label: "BrBV – Bremer Badminton-Verband",
+    badhub: {
+      url: PUSH_URL,
+      password: "cfdc260bd9af83100cc44e03",
+      live_url: "https://badhub.de/live?t=brbv",
+    },
+  },
+  {
     id: "gr-no",
     label: "GR-NO – DBV-Gruppe Nord",
     badhub: {
@@ -120,6 +141,27 @@ export const PRESETS: Preset[] = [
     },
   },
 ];
+
+/** Verbandslogos (von badhub.de, eingebaut — die Auswahl soll auch ohne
+ *  Internet in der Halle Logos zeigen). Schlüssel = Preset-Kennung. */
+const LOGOS: Record<string, string> = {
+  bvbb: logoBvbb,
+  bvrp: logoBvrp,
+  hbv: logoHbv,
+  bbv: logoBbv,
+  bwbv: logoBwbv,
+  nbv: logoNbv,
+  bvs: logoBvs,
+  bvr: logoBvr,
+  sbv: logoSbv,
+  brbv: logoBrbv,
+  "gr-no": logoGrNo,
+  dbv: logoDbv,
+};
+
+export function verbandsLogo(id: string): string | undefined {
+  return LOGOS[id];
+}
 
 export function findPreset(id: string): Preset | undefined {
   return PRESETS.find((p) => p.id === id);
