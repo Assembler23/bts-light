@@ -1652,3 +1652,82 @@ export interface AnsageLink {
   url_tls: string;
   qr_svg: string;
 }
+
+/** Funktion mit eigenem Ein-/Ausschalter (Rust: config_teile::Funktion).
+ *  Die ersten zehn bilden den Schalter-Satz der Vorlagen (ADR 0111). */
+export type Funktion =
+  | "ansagen"
+  | "monitore"
+  | "schiedsrichter"
+  | "meetingpoint"
+  | "feldvergabe"
+  | "aufruf_timer"
+  | "autodruck"
+  | "check_in"
+  | "turnierleitung"
+  | "zaehltafel"
+  | "prognose"
+  | "ballzaehler";
+
+/** Globale Einstellungen (Rust: config_teile::GlobalTeil). */
+export interface GlobalTeil {
+  quelle: QuelleArt;
+  badhub_notfall_ordner: string;
+  btp: BtpConfig;
+  badhub: BadhubConfig;
+  upload_logs: boolean;
+  tournament_uuid: string;
+  connection_mode: ConnectionMode;
+  slave_mode: boolean;
+  btp_nur_lesen: boolean;
+  master_namespace: string;
+  tp_upload: TpUploadConfig;
+  tournament_logo: LogoConfig;
+}
+
+/** Ein Teil der Konfiguration, den ein Reiter schreibt (Rust:
+ *  config_teile::ConfigTeil, ADR 0111). Der Kern mischt ihn in den aktuellen
+ *  Stand; was ein Teil nicht nennt, bleibt unberührt. */
+export type ConfigTeil =
+  | { abschnitt: "schalter"; funktion: Funktion; an: boolean }
+  | {
+      abschnitt: "feldvergabe";
+      wait_minutes: number;
+      pause_minutes: number;
+      active_hall: string;
+    }
+  | { abschnitt: "disziplinen_halle"; regeln: DisciplineHallRule[] }
+  | { abschnitt: "prognose"; default_duration_mins: number }
+  | {
+      abschnitt: "aufruf_timer";
+      second_call_minutes: number;
+      third_call_minutes: number;
+      not_started_minutes: number;
+    }
+  | ({ abschnitt: "meetingpoint" } & Omit<MeetingpointConfig, "enabled">)
+  | {
+      abschnitt: "schiedsrichter";
+      rotation_sr: boolean;
+      rotation_ar: boolean;
+      rotation_mode: RotationMode;
+    }
+  | { abschnitt: "zettel"; printer_name: string; trigger: PrintTrigger }
+  | {
+      abschnitt: "monitor";
+      ad_interval_s: number;
+      show_discipline: boolean;
+      show_round: boolean;
+      show_match_number: boolean;
+      show_timer: boolean;
+      show_match_clock: boolean;
+      show_ads: boolean;
+      name_davor: NamenDavor;
+      name_darunter: NamenDarunter;
+      stream_nations: boolean;
+      stream_clubs: boolean;
+    }
+  | { abschnitt: "vereine"; show_club_names: boolean; show_club_logos: boolean }
+  | { abschnitt: "richtzeit"; injury_guide_seconds: number }
+  | { abschnitt: "tablet_pin"; pin: string }
+  | { abschnitt: "check_in"; missing_names_max: number }
+  | ({ abschnitt: "global" } & GlobalTeil);

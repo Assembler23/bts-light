@@ -4,6 +4,14 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.486
+
+- **Einstellungen: Grundlage für die Reiter** (Spec `einstellungen-entschlacken`, ADR 0111, ohne sichtbare
+  Änderung) – der Kern kann jetzt einzelne Teile der Einstellungen schreiben, ohne die Übertragung neu zu
+  starten (`config_teile_setzen`). Damit solche Änderungen trotzdem wirken, holt die laufende Übertragung
+  Feldvergabe, Autodruck, Zähltafelbediener, Prognose, Check-In, Disziplinen je Halle, Aufruf-Timer und den
+  Schalter der Turnierleitungs-Oberfläche in jedem Durchlauf neu aus den Einstellungen.
+
 ## v0.9.485
 
 - **Aufruf-Automatik: nur angesetzte Spiele** – neues Häkchen „Nur angesetzte Spiele automatisch rufen“ bei

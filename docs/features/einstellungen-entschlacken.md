@@ -114,7 +114,9 @@ ohne neues Config-Feld, weil es die Schalter schon getrennt gibt:
   `call_timer`, `tl_web.enabled`.
 - **Ausnahmen „wirkt nach Neustart der Übertragung“:** Meetingpoint (Merker der Vorab-Rotation),
   und alle Felder unter Einstellungen (Verbindung, Quelle, Liveticker, Diagnose). Diese Felder zeigen
-  den Hinweis „wirkt nach Neustart der Übertragung“.
+  den Hinweis „wirkt nach Neustart der Übertragung“. Weil Tablet und TL-Web den Meetingpoint sofort
+  lesen, die Feldvergabe aber erst nach dem Neustart, speichert der Meetingpoint-Abschnitt (Schalter
+  und Werte) **mit** Neustart der Übertragung — sonst liefen beide auseinander.
 - **Cloud-Tablets:** Vereine, Ballzähler, Behandlungs-Richtzeit und Tablet-PIN erreichen ein
   Cloud-Tablet erst mit der nächsten Spielzuweisung am Feld; der Reiter sagt das bei diesen Feldern.
 - Der Knopf unter **Einstellungen** bleibt **„Speichern & neu starten“** wie heute, schreibt aber nur

@@ -2101,6 +2101,30 @@ pub enum ConfigError {
 }
 
 impl AppConfig {
+    /// Zieht den **Betriebsteil** aus der geteilten Konfiguration in diese
+    /// Wertkopie (Spec `einstellungen-entschlacken`, ADR 0111).
+    ///
+    /// Die Sync-Schleife und der badhub-Sender arbeiten mit einer Kopie vom
+    /// Start der Übertragung. Seit die Funktions-Reiter ohne Neustart
+    /// speichern, holen beide diesen Teil in jedem Durchlauf nach — sonst
+    /// legte die Automatik weiter Spiele auf, obwohl sie ausgeschaltet ist.
+    ///
+    /// Bewusst **nicht** dabei: Verbindung, Quelle, Liveticker-Ziel und
+    /// Turnier-Kennung (wirken nach einem Neustart, R3), der Meetingpoint
+    /// (Merker der Vorab-Rotation) und `hall_prefill` (bisher nur aus der
+    /// Kopie gelesen — eine Änderung wäre eine Verhaltensänderung).
+    pub fn betrieb_uebernehmen(&mut self, von: &AppConfig) {
+        self.auto_assign = von.auto_assign.clone();
+        self.print = von.print.clone();
+        self.scorekeeper = von.scorekeeper.clone();
+        self.prediction = von.prediction.clone();
+        self.checkin.enabled = von.checkin.enabled;
+        self.checkin.missing_names_max = von.checkin.missing_names_max;
+        self.discipline_hall_rules = von.discipline_hall_rules.clone();
+        self.call_timer = von.call_timer.clone();
+        self.tl_web.enabled = von.tl_web.enabled;
+    }
+
     /// Die Turnier-GUID in kanonischer Form — oder `None`, wenn keine
     /// gültige eingetragen ist. Einzige Quelle für Push, Check-In und Links.
     ///

@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ConfigTeil,
   EinsatzRolle,
   AnnounceJob,
   AnsageAuftrag,
@@ -64,6 +65,12 @@ export const loadConfig = (): Promise<AppConfig> => invoke("load_config");
 
 export const saveConfig = (config: AppConfig): Promise<void> =>
   invoke("save_config", { config });
+
+/** Schreibt Teile der Konfiguration, ohne die Übertragung neu zu starten
+ *  (ADR 0111). Liefert den neuen Stand — die Seite übernimmt ihn per
+ *  `onConfigSaved`, sonst schickte sie später einen veralteten zurück. */
+export const configTeileSetzen = (teile: ConfigTeil[]): Promise<AppConfig> =>
+  invoke("config_teile_setzen", { teile });
 
 /** Koppelt diesen PC mit dem Code aus badhub an ein badhub-Turnier und lädt
  *  das Turnierpaket (Quelle badhub, Paket L2). */

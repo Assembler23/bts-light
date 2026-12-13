@@ -58,6 +58,7 @@ const NICHT_GESPEICHERT: &[&str] = &[
     "badhub/logo_abruf.rs",
     "badhub/tp_upload.rs",
     "commands.rs",
+    "config_teile.rs",
     "kern_tausch.rs",
     "kopflos.rs",
     "quelle/badhub/api.rs",

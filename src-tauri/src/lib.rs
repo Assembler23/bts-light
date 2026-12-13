@@ -6,6 +6,7 @@ pub mod badhub_host;
 pub mod btp;
 pub mod commands;
 pub mod config;
+pub mod config_teile;
 pub mod elevenlabs_tts;
 pub mod gemini_tts;
 pub mod hall_colors;
@@ -130,6 +131,7 @@ pub fn run() {
             app_version,
             commands::load_config,
             commands::save_config,
+            commands::config_teile_setzen,
             commands::test_btp,
             commands::badhub_koppeln,
             commands::badhub_abgleich,
