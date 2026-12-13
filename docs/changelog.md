@@ -4,6 +4,14 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.488
+
+- **Vorlagen für typische Turniere** (Spec `einstellungen-entschlacken`, ADR 0111) – oben unter Einstellungen:
+  **Zähl-Tablets**, **Zähl-Tablets und Ansage**, **Großes Turnier** und (bei Quelle Punktspiel) **Punktspiel**.
+  Eine Vorlage schaltet zehn Funktionen auf einmal ein und aus; eine Vorschau zeigt vorher jede Änderung,
+  Ausgeschaltetes rot, und warnt bei laufendem Turnier. Zugänge und Detailwerte bleiben unberührt; der
+  Zettel-Autodruck bleibt ohne gewählten Drucker aus. Am Ansage-PC gibt es keine Vorlagen.
+
 ## v0.9.487
 
 - **Einstellungen wohnen beim Reiter ihrer Funktion** (Spec `einstellungen-entschlacken`, ADR 0111) – unter

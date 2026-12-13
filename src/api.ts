@@ -3,6 +3,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ConfigTeil,
+  QuelleArt,
+  Vorlage,
+  VorlagenVorschau,
   EinsatzRolle,
   AnnounceJob,
   AnsageAuftrag,
@@ -71,6 +74,18 @@ export const saveConfig = (config: AppConfig): Promise<void> =>
  *  `onConfigSaved`, sonst schickte sie später einen veralteten zurück. */
 export const configTeileSetzen = (teile: ConfigTeil[]): Promise<AppConfig> =>
   invoke("config_teile_setzen", { teile });
+
+/** Vorschau einer Vorlage (Spec einstellungen-entschlacken): ändert nichts. */
+export const vorlageVorschau = (
+  vorlage: Vorlage,
+  quelle?: QuelleArt,
+): Promise<VorlagenVorschau> => invoke("vorlage_vorschau", { vorlage, quelle: quelle ?? null });
+
+/** Wendet eine Vorlage an (setzt nur die zehn Funktionsschalter). */
+export const vorlageAnwenden = (
+  vorlage: Vorlage,
+): Promise<{ config: AppConfig; vorschau: VorlagenVorschau }> =>
+  invoke("vorlage_anwenden", { vorlage });
 
 /** Koppelt diesen PC mit dem Code aus badhub an ein badhub-Turnier und lädt
  *  das Turnierpaket (Quelle badhub, Paket L2). */

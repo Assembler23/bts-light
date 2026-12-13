@@ -801,6 +801,72 @@ pub fn config_teile_setzen(
     Ok(neu)
 }
 
+/// Vorschau einer Vorlage auf den aktuellen Stand (Spec
+/// `einstellungen-entschlacken`): alle zehn Schalter alt → neu, Gründe und
+/// Hinweise. Ändert nichts.
+///
+/// `quelle` (optional): Der Einrichtungsassistent zeigt die Vorschau, bevor
+/// die gewählte Quelle gespeichert ist — dann rechnet sie mit dieser Quelle
+/// und als Haupt-PC.
+#[tauri::command]
+pub fn vorlage_vorschau(
+    state: State<'_, AppState>,
+    vorlage: crate::vorlagen::Vorlage,
+    quelle: Option<crate::config::QuelleArt>,
+) -> Result<crate::vorlagen::Vorschau, String> {
+    let mut cfg = state
+        .config
+        .lock()
+        .expect("Config-Mutex nicht vergiftet")
+        .clone();
+    if let Some(q) = quelle {
+        cfg.quelle = q;
+        cfg.slave_mode = false;
+    }
+    crate::vorlagen::vorschau(&cfg, vorlage)
+}
+
+/// Ergebnis von [`vorlage_anwenden`]: der neue Stand und die Vorschau, die
+/// **beim Anwenden** galt — das Frontend entscheidet über den Neustart danach,
+/// nicht nach einer womöglich veralteten Vorschau.
+#[derive(serde::Serialize)]
+pub struct VorlageErgebnis {
+    pub config: AppConfig,
+    pub vorschau: crate::vorlagen::Vorschau,
+}
+
+/// Wendet eine Vorlage an — atomar unter der Config-Sperre, mit denselben
+/// Nebenwirkungen wie jedes Speichern (`nach_config_aenderung`). Ein Neustart
+/// der Übertragung ist Sache des Frontends (nur nötig, wenn sich der
+/// Meetingpoint ändert: `vorschau.braucht_neustart`).
+#[tauri::command]
+pub fn vorlage_anwenden(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    vorlage: crate::vorlagen::Vorlage,
+) -> Result<VorlageErgebnis, String> {
+    let (alt, neu, vorschau) = {
+        let mut guard = state.config.lock().expect("Config-Mutex nicht vergiftet");
+        let alt = guard.clone();
+        let (neu, vorschau) = crate::vorlagen::anwenden(&alt, vorlage)?;
+        if !vorschau.aendert_etwas {
+            return Ok(VorlageErgebnis {
+                config: alt,
+                vorschau,
+            });
+        }
+        neu.save_to(&config_path(&app)).map_err(|e| e.to_string())?;
+        *guard = neu.clone();
+        tracing::info!("Vorlage „{}“ angewendet", vorschau.name);
+        (alt, neu, vorschau)
+    };
+    nach_config_aenderung(&state, &alt, &neu);
+    Ok(VorlageErgebnis {
+        config: neu,
+        vorschau,
+    })
+}
+
 /// Master-Identität exportieren (ADR 0006): die komplette Konfiguration inkl.
 /// `install_id` als JSON-Bündel, damit ein neuer Turnier-PC dieselbe Identität
 /// (= Relay-Namespace) übernimmt und alle gekoppelten Geräte ohne Neu-Koppeln

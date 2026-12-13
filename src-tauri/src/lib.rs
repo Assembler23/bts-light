@@ -34,6 +34,7 @@ pub mod tts_text;
 pub mod tts_verbrauch;
 pub mod uebergabe;
 pub mod update;
+pub mod vorlagen;
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
@@ -132,6 +133,8 @@ pub fn run() {
             commands::load_config,
             commands::save_config,
             commands::config_teile_setzen,
+            commands::vorlage_vorschau,
+            commands::vorlage_anwenden,
             commands::test_btp,
             commands::badhub_koppeln,
             commands::badhub_abgleich,
