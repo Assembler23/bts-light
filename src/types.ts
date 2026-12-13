@@ -1731,3 +1731,38 @@ export type ConfigTeil =
   | { abschnitt: "tablet_pin"; pin: string }
   | { abschnitt: "check_in"; missing_names_max: number }
   | ({ abschnitt: "global" } & GlobalTeil);
+
+// ── Vorlagen (Spec einstellungen-entschlacken, `vorlagen.rs`) ────────
+
+export type Vorlage =
+  | "zaehl_tablets"
+  | "zaehl_tablets_ansage"
+  | "grosses_turnier"
+  | "punktspiel";
+
+/** Ziel eines Sprungs aus der Vorschau. */
+export interface VorlagenSprung {
+  view: string;
+  abschnitt: string;
+}
+
+export interface VorlagenZeile {
+  funktion: Funktion;
+  name: string;
+  alt: boolean;
+  neu: boolean;
+  /** Wirkt erst nach einem Neustart der Übertragung (Meetingpoint). */
+  nach_neustart: boolean;
+  /** Warum der Sollwert nicht erreicht wird. */
+  grund: string | null;
+  sprung: VorlagenSprung | null;
+}
+
+export interface VorlagenVorschau {
+  vorlage: Vorlage;
+  name: string;
+  zeilen: VorlagenZeile[];
+  hinweise: { text: string; sprung: VorlagenSprung | null }[];
+  aendert_etwas: boolean;
+  braucht_neustart: boolean;
+}

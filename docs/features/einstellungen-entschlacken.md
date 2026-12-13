@@ -198,7 +198,7 @@ Verbindungsart bleibt unverändert.
   `src/pages/einstellungen/*` (herausgelöste Abschnitte und Bausteine), neu `src/pages/SpielbetriebPage.tsx`,
   `TabletPanel`, `OfficialsPanel`, `CheckinPanel`, `AnnouncePage`, `CourtMonitorPanel`, `WinnersPage`,
   `TlWebPanel` (Hinweis Vereine), `SideNav`, `App.tsx`, `Dashboard.tsx`, neu
-  `components/Einschaltseite.tsx`, `components/VorlagenDialog.tsx`, `pages/Einrichtungsassistent.tsx`;
+  `components/Einschaltseite.tsx`, `components/VorlagenWahl.tsx`, `pages/Einrichtungsassistent.tsx`;
   `src/api.ts`; Rust neu `src-tauri/src/config_teile.rs`, `src-tauri/src/vorlagen.rs`, Änderungen in
   `commands.rs` (`save_config`-Nebenwirkungen herausziehen, neue Commands, Takt), `config.rs`
   (`betrieb_uebernehmen`), `lib.rs`.
@@ -344,7 +344,7 @@ WebView — serde-typisiert, keine freien JSON-Teile.
    `oberflaechen.md`.
 3. **PR 1c — Handbuch.** `einstellungen.md` neu nach Reitern, `erste-schritte.md`.
 4. **PR 2 — Vorlagen.** `vorlagen.rs`, Commands `vorlage_vorschau`/`vorlage_anwenden` (atomar über
-   `mutate_config_at` + `nach_config_aenderung`), `VorlagenDialog`, Knopf unter Einstellungen; Handbuch-Abschnitt.
+   `mutate_config_at` + `nach_config_aenderung`), `VorlagenWahl`, Knopf unter Einstellungen; Handbuch-Abschnitt.
 5. **PR 3 — Assistent.** `Einrichtungsassistent.tsx`, `src/io/assistentSchritte.mjs` + Test; `App.tsx`
    rendert ihn in der `wizard`-Ansicht, Gate unverändert plus Startschritt; `erste-schritte.md`.
 

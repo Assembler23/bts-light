@@ -72,6 +72,7 @@ const NICHT_GESPEICHERT: &[&str] = &[
     "tablet/tl.rs",
     "tablet/zeitplan.rs",
     "uebergabe.rs",
+    "vorlagen.rs",
 ];
 
 /// Typen aus `relay-proto`, die in gespeicherten Dateien stecken

@@ -11,7 +11,7 @@
 //! mit `cargo test` prüfbar; der Command `config_teile_setzen` in
 //! `commands.rs` legt nur Sperre, Datei und Nebenwirkungen drumherum.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::config::{
     AppConfig, AutoCallConfig, AutoCallMode, BadhubConfig, BtpConfig, ConnectionMode,
@@ -22,7 +22,7 @@ use crate::config::{
 /// Eine Funktion mit eigenem Ein-/Ausschalter. Die ersten zehn sind der
 /// Schalter-Satz der Vorlagen (Spec, Abschnitt „Vorlagen“); `Prognose` und
 /// `Ballzaehler` sind weitere eigenständige Schalter ohne Vorlagenbezug.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Funktion {
     Ansagen,

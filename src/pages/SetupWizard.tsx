@@ -33,6 +33,7 @@ import {
 import { tpInfoText, tpSucheText, tpWahl } from "../io/tpWahl.mjs";
 import { CopyBadgeButton } from "../components/CopyBadgeButton";
 import { EinstellungsSuche, Wegweiser } from "../components/EinstellungsSuche";
+import { VorlagenWahl } from "../components/VorlagenWahl";
 import type { NavView } from "../components/SideNav";
 import {
   badhubUrlFuer,
@@ -66,6 +67,8 @@ interface Props {
   mode?: "wizard" | "settings";
   /** Reiterwechsel für Suche und Wegweiser (nur in den Einstellungen). */
   onNavigate?: (view: NavView, abschnitt?: string) => void;
+  /** Meldet eine von der Vorlage geänderte Config (nur in den Einstellungen). */
+  onConfigSaved?: (config: AppConfig) => void;
 }
 
 type TestState =
@@ -251,6 +254,7 @@ export function SetupWizard({
   onDone,
   mode = "wizard",
   onNavigate,
+  onConfigSaved,
 }: Props) {
   const isSettings = mode === "settings";
   // Vorauswahl des Verbands aus der gespeicherten Config ableiten – damit die
@@ -891,6 +895,13 @@ export function SetupWizard({
       {isSettings && onNavigate && (
         <>
           <EinstellungsSuche onNavigate={onNavigate} />
+          {onConfigSaved && (
+            <VorlagenWahl
+              config={initialConfig}
+              onConfigSaved={onConfigSaved}
+              onNavigate={onNavigate}
+            />
+          )}
           <Wegweiser onNavigate={onNavigate} />
         </>
       )}

@@ -614,6 +614,7 @@ function App() {
             onNavigate={navigate}
             initialConfig={config}
             onDone={(c) => setConfig(c)}
+            onConfigSaved={(c) => setConfig(c)}
           />
         );
       case "maintenance":

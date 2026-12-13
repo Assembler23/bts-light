@@ -61,6 +61,44 @@ Wichtiges fehlt:
 
 Was das ganze Programm betrifft. Gespeichert wird mit **Speichern & neu starten**.
 
+### Vorlagen
+
+Oben unter Einstellungen stehen **Vorlagen** für typische Turniere. Eine
+Vorlage schaltet zehn Funktionen auf einmal ein oder aus — nicht mehr: Zugänge,
+Verbindung und Detailwerte (Minuten, Stimmen, Drucker …) bleiben, wie sie sind.
+<!-- pruef: "Vorlagen" in src/components/VorlagenWahl.tsx -->
+
+| Funktion | Zähl-Tablets | Zähl-Tablets und Ansage | Großes Turnier | Punktspiel |
+|---|---|---|---|---|
+| Turnierleitung im Browser | an | an | an | aus |
+| Ansagen | aus | an | an | aus |
+| Aufruf-Timer | aus | an | an | aus |
+| Monitore und Siegerehrung | aus | aus | an | an |
+| Schiedsrichter | aus | aus | an | aus |
+| Meetingpoint | aus | aus | an | aus |
+| Automatische Feldvergabe | aus | aus | an | aus |
+| Zettel automatisch drucken | aus | aus | an¹ | aus |
+| Hallen-Check-In | aus | aus | aus | aus |
+| Zähltafelbediener | aus | aus | aus | aus |
+<!-- pruef: "Zähl-Tablets und Ansage" in src-tauri/src/vorlagen.rs -->
+<!-- pruef: /F::Monitore => matches!\(self, V::GrossesTurnier \| V::Punktspiel\)/ in src-tauri/src/vorlagen.rs -->
+
+¹ Nur, wenn unter Schiedsrichter › Schiedsrichterzettel ausdrücklich ein
+**Drucker gewählt** ist. Ohne Drucker bleibt der Autodruck aus, und die
+Vorschau sagt warum.
+
+Vor dem Anwenden zeigt eine **Vorschau** jede Funktion mit alt → neu; was
+ausgeschaltet wird, steht **rot**. Läuft das Turnier, warnt sie: „Das Turnier
+läuft — ausgeschaltete Funktionen stoppen sofort.“ Ändert die Vorlage den
+Meetingpoint, heißt der Knopf **Anwenden & neu starten**. Danach ist die
+Vorlage vergessen — jede Funktion bleibt in ihrem Reiter frei änderbar.
+<!-- pruef: "Das Turnier läuft — ausgeschaltete Funktionen stoppen sofort." in src/components/VorlagenWahl.tsx -->
+<!-- pruef: "Anwenden & neu starten" in src/components/VorlagenWahl.tsx -->
+
+Welche Vorlagen erscheinen, hängt von der **Turnierquelle** ab: „Punktspiel“
+nur bei Quelle Punktspiel, die drei anderen nur bei BTP oder badhub-Turnier.
+Am **zusätzlichen Ansage-PC** gibt es keine Vorlagen.
+
 ### Ansage-Slave-Modus (zweite Halle)
 
 Ganz oben, noch vor allem anderen. **Voreingestellt: aus.**
