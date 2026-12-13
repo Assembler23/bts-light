@@ -32,6 +32,10 @@ Wer einen Reiter mit ungespeicherten Eingaben verlässt, wird oben gefragt:
 **Ungespeicherte Änderungen verwerfen?**
 <!-- pruef: "Ungespeicherte Änderungen verwerfen?" in src/App.tsx -->
 
+Oben unter Einstellungen öffnet **Einrichtungsassistent starten** den
+Assistenten vom ersten Start noch einmal (siehe
+[Erste Schritte](erste-schritte.md)).
+
 Dieses Kapitel folgt den Reitern der linken Leiste: erst **Einstellungen**,
 dann Spielbetrieb, Tablets, Ansagen, Schiedsrichter, Monitore und Check-In.
 

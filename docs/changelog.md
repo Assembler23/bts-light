@@ -4,6 +4,15 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+
+## v0.9.489
+
+- **Einrichtungsassistent** (Spec `einstellungen-entschlacken`, ADR 0111) – der erste Start führt in höchstens
+  fünf Schritten: Was für ein Turnier? (Vorlage, „Ohne Vorlage“ oder „Zusätzlicher Ansage-PC“) → Turnierquelle →
+  Liveticker → Tablets → Zusammenfassung mit der Vorschau der Vorlage. Fehlt nur die Turnier-Kennung, öffnet er
+  direkt beim Liveticker-Schritt. Unter Einstellungen lässt er sich mit „Einrichtungsassistent starten“ erneut
+  öffnen (Werte vorausgefüllt, „Ohne Vorlage“ vorgewählt, Abbrechen möglich). Der Ansage-PC-Weg schaltet die
+  Ansagen ein, ohne Vorlagen.
 ## v0.9.488
 
 - **Vorlagen für typische Turniere** (Spec `einstellungen-entschlacken`, ADR 0111) – oben unter Einstellungen:

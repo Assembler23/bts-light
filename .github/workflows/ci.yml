@@ -562,6 +562,11 @@ jobs:
       - name: Einstellungs-Formulare (JS)
         run: node scripts/test-einstellung-teile.mjs
 
+      # Schrittfolge des Einrichtungsassistenten (E2: hoechstens fuenf
+      # Schritte; Start beim Liveticker, wenn nur die Turnier-Kennung fehlt).
+      - name: Einrichtungsassistent (JS)
+        run: node scripts/test-assistent-schritte.mjs
+
       # &g=<GUID> an den Online-Monitor-Links (ADR 0054). Fehlt der Anhang,
       # zeigt der Link auf den Verbandsstand statt aufs richtige Kind-Turnier.
       - name: Turnier-GUID an Live-Links (JS)

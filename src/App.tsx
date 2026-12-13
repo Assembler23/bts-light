@@ -200,9 +200,14 @@ function App() {
   );
   // Offene Rückfrage „Ungespeicherte Änderungen verwerfen?“ — das Ziel des
   // Wechsels, der auf die Antwort wartet.
+  // Einrichtungsassistent per Knopf aus den Einstellungen geöffnet (nicht
+  // beim ersten Start): dann gibt es „Abbrechen“ zurück zu den Einstellungen.
+  const [assistentErneut, setAssistentErneut] = useState(false);
   const [rueckfrage, setRueckfrage] = useState<{
     view: NavView;
     abschnitt?: string;
+    /** Ziel ist der Einrichtungsassistent statt eines Reiters. */
+    assistent?: boolean;
   } | null>(null);
   // Live-Status zentral – geteilt von Kopfzeile (Start/Stopp) und Status-Seite.
   const [status, setStatus] = useState<SyncStatus | null>(null);
@@ -447,6 +452,17 @@ function App() {
     }
     wechseln(next, abschnitt);
   }
+  /** Einrichtungsassistent erneut öffnen — mit derselben Rückfrage wie
+   *  jeder Reiterwechsel, wenn noch etwas ungespeichert ist. */
+  function assistentOeffnen(bestaetigt = false) {
+    if (!bestaetigt && hatUngespeichertes()) {
+      setRueckfrage({ view: "settings", assistent: true });
+      return;
+    }
+    setRueckfrage(null);
+    setAssistentErneut(true);
+    setView("wizard");
+  }
   function wechseln(next: NavView, abschnitt?: string) {
     setRueckfrage(null);
     setSprung(abschnitt ? { abschnitt, n: Date.now() } : null);
@@ -484,11 +500,23 @@ function App() {
           <PrintWarningBanner />
           <div className="min-h-0 flex-1 overflow-auto">
             <SetupWizard
+              // Neu einhängen bei jedem Aufruf: Der Assistent liest die
+              // Werte beim Öffnen aus der Config.
+              key={assistentErneut ? "erneut" : "erst"}
               initialConfig={config}
               onDone={(c) => {
                 setConfig(c);
+                setAssistentErneut(false);
                 setView("dashboard");
               }}
+              onAbbrechen={
+                assistentErneut
+                  ? () => {
+                      setAssistentErneut(false);
+                      setView("settings");
+                    }
+                  : undefined
+              }
             />
           </div>
           <Footer />
@@ -615,6 +643,7 @@ function App() {
             initialConfig={config}
             onDone={(c) => setConfig(c)}
             onConfigSaved={(c) => setConfig(c)}
+            onAssistent={() => assistentOeffnen()}
           />
         );
       case "maintenance":
@@ -663,7 +692,11 @@ function App() {
             </span>
             <button
               type="button"
-              onClick={() => wechseln(rueckfrage.view, rueckfrage.abschnitt)}
+              onClick={() =>
+                rueckfrage.assistent
+                  ? assistentOeffnen(true)
+                  : wechseln(rueckfrage.view, rueckfrage.abschnitt)
+              }
               className="rounded-lg bg-amber-700 px-3 py-1 text-white hover:bg-amber-800"
             >
               Verwerfen
