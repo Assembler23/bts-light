@@ -12,7 +12,7 @@ import type {
   SyncStatus,
   WifiStatus,
 } from "../types";
-import { type NavView, type SettingsFocus, SideNav } from "./SideNav";
+import { type NavView, SideNav } from "./SideNav";
 import { TlWebKnopf } from "./TlWebKnopf";
 
 function dotColor(status: SyncStatus | null): string {
@@ -138,7 +138,7 @@ export function AppShell({
   slaves: SlaveInfo[];
   busy: boolean;
   onToggleRun: () => void;
-  onNavigate: (view: NavView, focus?: SettingsFocus) => void;
+  onNavigate: (view: NavView, abschnitt?: string) => void;
   /** Der Knopf „Turnierleitung" legt beim ersten Druck einen Zugang an —
    *  die neue Konfiguration muss in die Kopie der App zurück. */
   onConfigSaved: (c: AppConfig) => void;

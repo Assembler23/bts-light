@@ -41,6 +41,9 @@ import {
   type StreamWerbungOptionen,
 } from "../io/streamLink.mjs";
 import { wirksameTurnierGuid } from "../tournamentGuid";
+import { MonitoreEinschalten } from "../components/MonitoreEinschalten";
+import { MonitorAbschnitt } from "./einstellungen/MonitorAbschnitt";
+import { useTeilSpeichern } from "./einstellungen/teilSpeichern";
 import type {
   AppConfig,
   ComboDirView,
@@ -285,7 +288,13 @@ function groupDevicesForDisplay(
  * Raspberry Pis, darunter die Geräteliste mit Online-Status, Feld-
  * Zuweisung und Fernbefehlen. Pollt im 2-s-Takt.
  */
-export function CourtMonitorPanel({ config }: { config: AppConfig }) {
+export function CourtMonitorPanel({
+  config,
+  onConfigSaved,
+}: {
+  config: AppConfig;
+  onConfigSaved: (c: AppConfig) => void;
+}) {
   const [devices, setDevices] = useState<MonitorDeviceInfo[]>([]);
   const [info, setInfo] = useState<TabletInfo | null>(null);
   // Begegnungen des Hallenspieltags (ADR 0110) — leer ohne Punktspiel.
@@ -478,6 +487,30 @@ export function CourtMonitorPanel({ config }: { config: AppConfig }) {
     }
   }
 
+  // Einschalter für Monitore und Siegerehrung (Spec einstellungen-entschlacken):
+  // ein gemeinsamer Schalter, früher ein Häkchen auf der Einstellungsseite.
+  const schalter = useTeilSpeichern(onConfigSaved);
+  const einschalt = (
+    <MonitoreEinschalten
+      config={config}
+      laeuft={schalter.lage.art === "laeuft"}
+      fehler={schalter.lage.art === "fehler" ? schalter.lage.text : undefined}
+      onSchalten={(an) =>
+        void schalter.speichern([{ abschnitt: "schalter", funktion: "monitore", an }])
+      }
+    />
+  );
+  if (!config.court_monitor.enabled) {
+    return (
+      <main className="mx-auto flex min-h-full max-w-4xl flex-col gap-5 p-6 text-slate-800">
+        <header>
+          <h1 className="text-2xl font-semibold leading-tight">Court-Monitore</h1>
+        </header>
+        {einschalt}
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex min-h-full max-w-4xl flex-col gap-5 p-6 text-slate-800">
       <header className="flex items-center gap-3">
@@ -501,6 +534,8 @@ export function CourtMonitorPanel({ config }: { config: AppConfig }) {
           {bothModes ? "LAN + Cloud" : cloudOnly ? "Cloud" : "LAN"}
         </span>
       </header>
+
+      {einschalt}
 
       {/* Einrichtungs-Adresse(n) für alle Pis */}
       <section className="flex flex-col gap-2">
@@ -848,6 +883,8 @@ export function CourtMonitorPanel({ config }: { config: AppConfig }) {
           </div>
         )}
       </section>
+      {/* Einstellungen der Feld-Monitore — früher auf der Einstellungsseite. */}
+      <MonitorAbschnitt config={config} onConfigSaved={onConfigSaved} />
     </main>
   );
 }

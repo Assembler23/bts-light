@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   Megaphone,
   QrCode,
+  Settings2,
   ShieldCheck,
   Tablet,
   Wifi,
@@ -19,19 +20,28 @@ import { meetingpointLinks, openExternal, tabletOverview } from "../api";
 import { HallFilter } from "../components/HallFilter";
 import type {
   AnnounceConfig,
+  AppConfig,
   AzureTtsConfig,
   CourtOverview,
   MeetingpointLink,
   TabletInfo,
 } from "../types";
 import { PreparationPanel } from "./PreparationPanel";
+import { TabletEinstellungen } from "./einstellungen/TabletAbschnitte";
 
 interface Props {
   /** Ansage-Einstellungen — werden an den „In Vorbereitung"-Tab
    *  durchgereicht, der je gerufenem Spiel eine Hallen-Ansage anbietet. */
   announce: AnnounceConfig;
   azureTts?: AzureTtsConfig;
+  /** Für den Unterreiter „Einstellungen“ (Spec einstellungen-entschlacken). */
+  config: AppConfig;
+  onConfigSaved: (c: AppConfig) => void;
+  /** Unterreiter beim Öffnen — ein Suchtreffer springt direkt dorthin. */
+  startTab?: TabletTab;
 }
+
+type TabletTab = "overview" | "preparation" | "qr" | "einstellungen";
 
 /** Eine adressierbare Verbindung eines Felds: ein Verbindungsweg mit
  *  Court-URL und QR-URL. Im Doppelmodus hat ein Feld zwei davon. */
@@ -51,7 +61,13 @@ interface CourtAddress {
  * „QR-Codes" die Adressen/QR-Codes zum Einrichten der Tablets. Pollt
  * den Tablet-Server alle 2 s.
  */
-export function TabletPanel({ announce, azureTts }: Props) {
+export function TabletPanel({
+  announce,
+  azureTts,
+  config,
+  onConfigSaved,
+  startTab,
+}: Props) {
   const [info, setInfo] = useState<TabletInfo | null>(null);
   // Die groß angezeigte QR-Zoom-Ansicht: Feld + die angetippte Adresse
   // (im Doppelmodus hat ein Feld LAN und Cloud).
@@ -59,9 +75,10 @@ export function TabletPanel({ announce, azureTts }: Props) {
     court: CourtOverview;
     address: CourtAddress;
   } | null>(null);
-  const [tab, setTab] = useState<"overview" | "preparation" | "qr">(
-    "overview",
-  );
+  const [tab, setTab] = useState<TabletTab>(startTab ?? "overview");
+  useEffect(() => {
+    if (startTab) setTab(startTab);
+  }, [startTab]);
   // Hallen-Filter (null = alle) für Übersicht + QR-Codes.
   const [hallFilter, setHallFilter] = useState<string | null>(null);
   // Adressen der Meetingpoint-Seite (leer, solange der Meetingpoint aus ist).
@@ -187,7 +204,62 @@ export function TabletPanel({ announce, azureTts }: Props) {
         <ModeBadge lanEnabled={lanEnabled} cloudEnabled={cloudEnabled} />
       </header>
 
-      {courts.length === 0 ? (
+      {/* Tab-Leiste: Übersicht, Vorbereitung, QR-Codes, Einstellungen. Steht
+          auch ohne geladene Felder da — die Einstellungen brauchen keine. */}
+      <div className="flex gap-1 border-b border-slate-200">
+        <button
+          onClick={() => setTab("overview")}
+          className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5
+                      py-2 text-sm font-medium transition-colors ${
+                        tab === "overview"
+                          ? "border-slate-800 text-slate-800"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      }`}
+        >
+          <LayoutGrid size={15} />
+          Übersicht
+        </button>
+        <button
+          onClick={() => setTab("preparation")}
+          className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5
+                      py-2 text-sm font-medium transition-colors ${
+                        tab === "preparation"
+                          ? "border-slate-800 text-slate-800"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      }`}
+        >
+          <Megaphone size={15} />
+          In Vorbereitung
+        </button>
+        <button
+          onClick={() => setTab("qr")}
+          className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5
+                      py-2 text-sm font-medium transition-colors ${
+                        tab === "qr"
+                          ? "border-slate-800 text-slate-800"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      }`}
+        >
+          <QrCode size={15} />
+          QR-Codes
+        </button>
+        <button
+          onClick={() => setTab("einstellungen")}
+          className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5
+                      py-2 text-sm font-medium transition-colors ${
+                        tab === "einstellungen"
+                          ? "border-slate-800 text-slate-800"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      }`}
+        >
+          <Settings2 size={15} />
+          Einstellungen
+        </button>
+      </div>
+
+      {tab === "einstellungen" ? (
+        <TabletEinstellungen config={config} onConfigSaved={onConfigSaved} />
+      ) : courts.length === 0 ? (
         <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500 shadow-sm">
           Noch keine Spielfelder geladen. Starte den Liveticker (BTP muss
           verbunden sein) – danach erscheinen hier die Tablet-Adressen für
@@ -195,46 +267,6 @@ export function TabletPanel({ announce, azureTts }: Props) {
         </p>
       ) : (
         <>
-          {/* Tab-Leiste: Übersicht (Live-Stand) und QR-Codes (Einrichtung). */}
-          <div className="flex gap-1 border-b border-slate-200">
-            <button
-              onClick={() => setTab("overview")}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5
-                          py-2 text-sm font-medium transition-colors ${
-                            tab === "overview"
-                              ? "border-slate-800 text-slate-800"
-                              : "border-transparent text-slate-500 hover:text-slate-700"
-                          }`}
-            >
-              <LayoutGrid size={15} />
-              Übersicht
-            </button>
-            <button
-              onClick={() => setTab("preparation")}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5
-                          py-2 text-sm font-medium transition-colors ${
-                            tab === "preparation"
-                              ? "border-slate-800 text-slate-800"
-                              : "border-transparent text-slate-500 hover:text-slate-700"
-                          }`}
-            >
-              <Megaphone size={15} />
-              In Vorbereitung
-            </button>
-            <button
-              onClick={() => setTab("qr")}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5
-                          py-2 text-sm font-medium transition-colors ${
-                            tab === "qr"
-                              ? "border-slate-800 text-slate-800"
-                              : "border-transparent text-slate-500 hover:text-slate-700"
-                          }`}
-            >
-              <QrCode size={15} />
-              QR-Codes
-            </button>
-          </div>
-
           {/* Hallen-Filter – gilt für Übersicht und QR-Codes (nicht Vorbereitung). */}
           {tab !== "preparation" && (
             <HallFilter

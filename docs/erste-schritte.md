@@ -146,6 +146,13 @@ solange etwas Wichtiges fehlt; siehe
 
 Danach landest du im **Status-Fenster** und die Übertragung läuft.
 
+Weitere Funktionen — Ansagen, Schiedsrichter, Monitore, Check-In,
+Meetingpoint — schaltest du später im **Reiter der Funktion** in der linken
+Leiste ein; ein Reiter mit der Marke **aus** zeigt dafür den Knopf
+**Einschalten**. Wo eine einzelne Einstellung steht, findet das Suchfeld oben
+unter **Einstellungen**.
+<!-- pruef: "Einschalten" in src/components/Einschaltseite.tsx -->
+
 ## Schritt 6 — Geräte anbinden
 
 Erst jetzt lohnen sich die Geräte in der Halle:

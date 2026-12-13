@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, ClipboardList, Copy, ExternalLink, Plus, Trash2, X } from "lucide-react";
+import { Check, ClipboardList, Copy, ExternalLink, Info, Plus, Trash2, X } from "lucide-react";
 import {
   getStatus,
   openExternal,
@@ -145,6 +145,15 @@ export function TlWebPanel({ onConfigSaved }: Props) {
           {info?.enabled ? "Abschalten" : "Freischalten"}
         </button>
       </section>
+
+      {/* Vereinsanzeige je Oberfläche (Spec einstellungen-entschlacken): Die
+          Turnierleitungs-Oberfläche liest sie nur aus dem Profil, nicht aus
+          dem Tablet-Schalter unter Tablets › Einstellungen. */}
+      <p className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
+        <Info size={16} className="mt-0.5 shrink-0 text-slate-400" />
+        Ob die Oberfläche Vereinsnamen und -logos zeigt, stellst du je Profil
+        ein: in der Turnierleitungs-Oberfläche unter „Profil bearbeiten“.
+      </p>
 
       {/* Koppeln. */}
       <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

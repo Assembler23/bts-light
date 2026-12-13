@@ -21,7 +21,12 @@ import {
   publishFreetext,
 } from "../api";
 import { pairEntries } from "../io/checkinPairs.mjs";
+import { Einschaltseite } from "../components/Einschaltseite";
+import { wirksameTurnierGuid } from "../tournamentGuid";
+import { CheckinAbschnitt } from "./einstellungen/CheckinAbschnitt";
+import { useTeilSpeichern } from "./einstellungen/teilSpeichern";
 import type {
+  AppConfig,
   AnnounceConfig,
   CheckinClass,
   CheckinPlayer,
@@ -113,7 +118,74 @@ function spielerZustand(p: CheckinPlayer): { text: string; klasse: string } {
  * fortzuschreiben — sonst stünde nach einem abgelehnten Schreibvorgang etwas
  * anderes auf dem Bildschirm als in der Datenbank.
  */
-export function CheckinPanel({ announce }: { announce: AnnounceConfig }) {
+/** Reiter „Check-In“ (Spec einstellungen-entschlacken): Einschalter oben,
+ *  darunter Bedienung und Einstellung. Ohne wirksame Turnier-Kennung lässt
+ *  er sich nicht einschalten — der Kern lehnt es ohnehin ab. */
+export function CheckinPanel({
+  announce,
+  config,
+  onConfigSaved,
+  onSprung,
+}: {
+  announce: AnnounceConfig;
+  config: AppConfig;
+  onConfigSaved: (c: AppConfig) => void;
+  onSprung: (abschnitt: string) => void;
+}) {
+  const { lage, speichern } = useTeilSpeichern(onConfigSaved);
+  const guidFehlt = wirksameTurnierGuid(config) === "";
+  // Ohne Turnier-Kennung wirkt der Check-In nicht — so zeigt es auch die
+  // Seitenleiste („aus"); sonst stünde hier „eingeschaltet" ohne Inhalt.
+  const an = config.checkin.enabled && !guidFehlt;
+  return (
+    <main className="mx-auto flex min-h-full max-w-4xl flex-col gap-4 p-6 text-slate-800">
+      <Einschaltseite
+        id="section-check-in"
+        an={an}
+        titel="Hallen-Check-In"
+        erklaerung={
+          <>
+            Spieler bestätigen vor Beginn ihrer Spielklasse über eine Webseite
+            selbst, dass sie in der Halle sind — du siehst dann schon vor der
+            Auslosung, wer fehlt. Die Adresse verteilst du per QR-Aushang in
+            der Halle. Braucht Internet; ohne Verbindung läuft das Turnier
+            unverändert weiter.
+          </>
+        }
+        anText="Spieler checken sich über die Check-In-Seite ein; die Turnier-Kennung kommt aus Einstellungen › Liveticker-Ziel."
+        gesperrt={
+          guidFehlt ? (
+            <>
+              Der Check-In braucht die Turnier-Kennung von turnier.de.{" "}
+              <button
+                type="button"
+                onClick={() => onSprung("section-liveticker")}
+                className="font-medium underline"
+              >
+                Zu Einstellungen › Liveticker-Ziel
+              </button>
+            </>
+          ) : undefined
+        }
+        laeuft={lage.art === "laeuft"}
+        fehler={lage.art === "fehler" ? lage.text : undefined}
+        onSchalten={(v) =>
+          void speichern([{ abschnitt: "schalter", funktion: "check_in", an: v }])
+        }
+      />
+      {an && !guidFehlt && (
+        <>
+          <div className="-mx-4">
+            <CheckinInhalt announce={announce} />
+          </div>
+          <CheckinAbschnitt config={config} onConfigSaved={onConfigSaved} />
+        </>
+      )}
+    </main>
+  );
+}
+
+function CheckinInhalt({ announce }: { announce: AnnounceConfig }) {
   const [view, setView] = useState<CheckinView | null>(null);
   const [offen, setOffen] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);

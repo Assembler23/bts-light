@@ -4,6 +4,23 @@ Pro veröffentlichter Version die wesentlichen Änderungen. Die Versionen
 werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
+## v0.9.487
+
+- **Einstellungen wohnen beim Reiter ihrer Funktion** (Spec `einstellungen-entschlacken`, ADR 0111) – unter
+  „Einstellungen“ steht nur noch, was das ganze Programm betrifft (Rolle dieses PCs, Liveticker-Ziel,
+  Turnierlogo, Turnierquelle, BTP, TP-Datei, Tablet-Verbindung, Diagnose). Feldvergabe, Disziplinen je Halle,
+  Prognose, Aufruf-Timer und Meetingpoint stehen im neuen Reiter **Spielbetrieb**; PIN, Zähltafelbediener,
+  Vereine, Ballzähler und Behandlungspause unter **Tablets › Einstellungen**; Rotation und Zettel-Druck unter
+  **Schiedsrichter**; die Monitor-Einstellungen unter **Monitore**.
+- **Kein Reiter mehr ausgegraut** – ist Ansagen, Schiedsrichter, Monitore/Siegerehrung oder Check-In aus,
+  zeigt der Reiter eine kurze Erklärung und „Einschalten“. Der Check-In lässt sich ohne Turnier-Kennung nicht
+  einschalten; der Reiter springt dann zum Liveticker-Ziel.
+- **Speichern ohne Neustart** – Häkchen in den Reitern speichern sofort, Zahl- und Textfelder per Knopf je
+  Abschnitt; die Übertragung läuft dabei weiter. Nur der Meetingpoint speichert mit Neustart. Wer einen Reiter
+  mit ungespeicherten Eingaben verlässt, wird gefragt.
+- **Suche und Wegweiser** – ein Suchfeld oben unter Einstellungen findet jede Einstellung in allen Reitern
+  und springt hin; „Neu sortiert“ zeigt für eine Übergangszeit, wohin die früheren Abschnitte gezogen sind.
+
 ## v0.9.486
 
 - **Einstellungen: Grundlage für die Reiter** (Spec `einstellungen-entschlacken`, ADR 0111, ohne sichtbare

@@ -30,11 +30,18 @@ import {
   tabletOverview,
 } from "../api";
 import { announceOfficials } from "../io/announceCourt";
+import { Einschaltseite } from "../components/Einschaltseite";
+import {
+  RotationAbschnitt,
+  ZettelAbschnitt,
+} from "./einstellungen/SchiedsrichterAbschnitte";
+import { useTeilSpeichern } from "./einstellungen/teilSpeichern";
 import { useDragReorder } from "../state/useDragReorder";
 import type {
   RotationMode,
   EinsatzRolle,
   AnnounceConfig,
+  AppConfig,
   AppearanceView,
   AzureTtsConfig,
   CourtOverview,
@@ -60,13 +67,44 @@ export function OfficialsPanel({
   rotationMode,
   announce,
   azureTts,
+  config,
+  onConfigSaved,
 }: {
   enabled: boolean;
   /** Einteilungsprinzip (ADR 0079) — in „getrennt" zwei Listen. */
   rotationMode?: RotationMode;
   announce: AnnounceConfig;
   azureTts?: AzureTtsConfig;
+  /** Für Einschalter, Rotation und Zettel (Spec einstellungen-entschlacken). */
+  config: AppConfig;
+  onConfigSaved: (c: AppConfig) => void;
 }) {
+  // Ein-/Ausschalten des Schiedsrichter-Betriebs — speichert nur diesen
+  // Schalter, ohne Neustart der Übertragung (ADR 0111).
+  const schalter = useTeilSpeichern(onConfigSaved);
+  const einschalt = (
+    <Einschaltseite
+      id="section-schiedsrichter"
+      an={enabled}
+      titel="Schiedsrichter-Betrieb"
+      erklaerung={
+        <>
+          Für Turniere mit Schiedsrichtern: BTS Light übernimmt die
+          Schiedsrichterliste aus BTP; jedem Spiel lassen sich Schiedsrichter
+          (SR) und Aufschlagrichter (AR) zuweisen. Ausgeschaltet erscheint
+          nirgends ein SR/AR-Element.
+        </>
+      }
+      anText="Schiedsrichter und Aufschlagrichter werden aus BTP übernommen und den Spielen zugewiesen."
+      laeuft={schalter.lage.art === "laeuft"}
+      fehler={schalter.lage.art === "fehler" ? schalter.lage.text : undefined}
+      onSchalten={(an) =>
+        void schalter.speichern([
+          { abschnitt: "schalter", funktion: "schiedsrichter", an },
+        ])
+      }
+    />
+  );
   const [roster, setRoster] = useState<OfficialView[]>([]);
   const [courts, setCourts] = useState<CourtSwitchesView[]>([]);
   /** Offenes Overlay: Sperrlisten-Pflege bzw. Einsatz-Liste eines Officials. */
@@ -337,14 +375,10 @@ export function OfficialsPanel({
             Schiedsrichter
           </h1>
         </header>
-        <div className="flex gap-2.5 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500 shadow-sm">
-          <Info size={18} className="mt-0.5 shrink-0 text-slate-400" />
-          <span>
-            Der Schiedsrichter-Betrieb ist ausgeschaltet. Er lässt sich in den
-            Einstellungen unter „Schiedsrichter" einschalten — dann erscheinen
-            hier die Schiedsrichter aus BTP.
-          </span>
-        </div>
+        {einschalt}
+        {/* Zettel lassen sich auch ohne Schiedsrichter-Betrieb von Hand
+            drucken — deshalb steht der Abschnitt immer da. */}
+        <ZettelAbschnitt config={config} onConfigSaved={onConfigSaved} />
       </main>
     );
   }
@@ -366,6 +400,9 @@ export function OfficialsPanel({
           {roster.length} in der Liste
         </span>
       </header>
+
+      {einschalt}
+      <RotationAbschnitt config={config} onConfigSaved={onConfigSaved} />
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold text-slate-700">
@@ -753,6 +790,7 @@ export function OfficialsPanel({
           </div>
         </div>
       )}
+      <ZettelAbschnitt config={config} onConfigSaved={onConfigSaved} />
     </main>
   );
 }

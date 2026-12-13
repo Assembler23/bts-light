@@ -27,7 +27,11 @@ import { FreetextAnnouncer } from "./components/FreetextAnnouncer";
 import { AnnounceJobPlayer } from "./components/AnnounceJobPlayer";
 import { AnsageVertoner } from "./components/AnsageVertoner";
 import { MatchAnnouncer } from "./components/MatchAnnouncer";
-import type { NavView, SettingsFocus } from "./components/SideNav";
+import type { NavView } from "./components/SideNav";
+import { springeZuAbschnitt } from "./io/sprung";
+import { ABSCHNITTE } from "./io/einstellungsIndex.mjs";
+import { SpielbetriebPage } from "./pages/SpielbetriebPage";
+import { hatUngespeichertes } from "./pages/einstellungen/teilSpeichern";
 import { UpdateBanner, UpdateProvider } from "./components/UpdateBanner";
 import { WalkoverPanel } from "./components/WalkoverPanel";
 import { AnnouncePage } from "./pages/AnnouncePage";
@@ -188,11 +192,18 @@ function defaultConfig(): AppConfig {
 function App() {
   const [view, setView] = useState<View>("loading");
   const [config, setConfig] = useState<AppConfig>(defaultConfig());
-  // Einstellungen-Abschnitt, zu dem beim Öffnen gesprungen wird (Klick auf
-  // einen ausgegrauten Menüpunkt).
-  const [settingsFocus, setSettingsFocus] = useState<
-    SettingsFocus | undefined
-  >();
+  // Abschnitt, zu dem nach einem Reiterwechsel gesprungen wird (Suchtreffer,
+  // Wegweiser, Dashboard-Knopf). `n` zählt, damit derselbe Sprung zweimal
+  // hintereinander wieder greift.
+  const [sprung, setSprung] = useState<{ abschnitt: string; n: number } | null>(
+    null,
+  );
+  // Offene Rückfrage „Ungespeicherte Änderungen verwerfen?“ — das Ziel des
+  // Wechsels, der auf die Antwort wartet.
+  const [rueckfrage, setRueckfrage] = useState<{
+    view: NavView;
+    abschnitt?: string;
+  } | null>(null);
   // Live-Status zentral – geteilt von Kopfzeile (Start/Stopp) und Status-Seite.
   const [status, setStatus] = useState<SyncStatus | null>(null);
   // WLAN des PCs für die Kopfzeile (zeigt, ob er im btsaccess-Netz hängt).
@@ -426,12 +437,30 @@ function App() {
     }
   }
 
-  // Navigation aus der Seitenleiste; bei einem ausgegrauten Punkt steht der
-  // Ziel-Abschnitt der Einstellungen in `focus`.
-  function navigate(next: NavView, focus?: SettingsFocus) {
-    setSettingsFocus(next === "settings" ? focus : undefined);
+  // Navigation aus Seitenleiste, Suche, Wegweisern und Dashboard. Hat ein
+  // Reiter ungespeicherte Zahl-/Textfelder, fragt die Seite erst nach
+  // (Spec einstellungen-entschlacken) — kein Browser-Dialog.
+  function navigate(next: NavView, abschnitt?: string) {
+    if (hatUngespeichertes()) {
+      setRueckfrage({ view: next, abschnitt });
+      return;
+    }
+    wechseln(next, abschnitt);
+  }
+  function wechseln(next: NavView, abschnitt?: string) {
+    setRueckfrage(null);
+    setSprung(abschnitt ? { abschnitt, n: Date.now() } : null);
     setView(next);
   }
+  useEffect(() => {
+    if (!sprung) return;
+    const eintrag = ABSCHNITTE.find((a) => a.id === sprung.abschnitt);
+    return springeZuAbschnitt(sprung.abschnitt, eintrag?.ersatz);
+  }, [sprung]);
+  // Unterreiter der Tablet-Seite, der für einen Sprung offen sein muss.
+  const tabletTab = sprung
+    ? ABSCHNITTE.find((a) => a.id === sprung.abschnitt)?.unterreiter
+    : undefined;
 
   if (view === "loading") {
     return (
@@ -511,9 +540,23 @@ function App() {
             onConfigSaved={(c) => setConfig(c)}
           />
         );
+      case "spielbetrieb":
+        return (
+          <SpielbetriebPage
+            config={config}
+            onConfigSaved={(c) => setConfig(c)}
+            onSprung={(v, abschnitt) => navigate(v, abschnitt)}
+          />
+        );
       case "tablets":
         return (
-          <TabletPanel announce={config.announce} azureTts={config.azure_tts} />
+          <TabletPanel
+            announce={config.announce}
+            azureTts={config.azure_tts}
+            config={config}
+            onConfigSaved={(c) => setConfig(c)}
+            startTab={tabletTab === "einstellungen" ? "einstellungen" : undefined}
+          />
         );
       case "tlweb":
         // Die neue Konfiguration muss hier ankommen: Bliebe die Kopie der App
@@ -522,18 +565,27 @@ function App() {
         // Kopplungen, deren Zugänge niemand wiederherstellen kann.
         return <TlWebPanel onConfigSaved={(c) => setConfig(c)} />;
       case "checkin":
-        // Hält keinen eigenen Stand: die Seite pollt badhub und schreibt
-        // direkt dorthin durch (AK-C13). Deshalb auch kein `onConfigSaved`.
-        return <CheckinPanel announce={config.announce} />;
+        // Die Check-In-Liste pollt badhub und schreibt direkt dorthin durch
+        // (AK-C13); `onConfigSaved` braucht nur der Einschalter oben.
+        return (
+          <CheckinPanel
+            announce={config.announce}
+            config={config}
+            onConfigSaved={(c) => setConfig(c)}
+            onSprung={(abschnitt) => navigate("settings", abschnitt)}
+          />
+        );
       case "officials":
-        // Hält keinen eigenen Stand: die Seite liest den Roster über
-        // Commands und schreibt direkt durch.
+        // Der Roster kommt über Commands; `onConfigSaved` brauchen
+        // Einschalter, Rotation und Zettel (Teil-Schreiben, ADR 0111).
         return (
           <OfficialsPanel
             enabled={config.officials?.enabled ?? false}
             rotationMode={config.officials?.rotation_mode}
             announce={config.announce}
             azureTts={config.azure_tts}
+            config={config}
+            onConfigSaved={(c) => setConfig(c)}
           />
         );
       case "announce":
@@ -547,23 +599,19 @@ function App() {
           />
         );
       case "monitors":
-        return <CourtMonitorPanel config={config} />;
+        return (
+          <CourtMonitorPanel config={config} onConfigSaved={(c) => setConfig(c)} />
+        );
       case "winners":
-        return <WinnersPage />;
+        return <WinnersPage config={config} onConfigSaved={(c) => setConfig(c)} />;
       case "settings":
-        // Hinweis: SetupWizard liest seine Felder einmalig aus initialConfig.
-        // Das ist sicher, weil `config` bei offenen Einstellungen nur an zwei
-        // Stellen wechselt: beim Speichern (onDone) – dann zeigt die Seite
-        // ohnehin den gespeicherten Stand – und durch den Knopf
-        // „Turnierleitung" in der Kopfzeile. Der ändert allein `tl_web`, und
-        // genau das hält der Assistent nicht als Feld, sondern liest es erst
-        // beim Speichern aus der dann aktuellen `initialConfig`. Würde
-        // künftig ein Feld von außen geändert, das der Assistent selbst
-        // bearbeitet, müsste die Seite per key remountet werden.
+        // SetupWizard liest seine Felder einmalig aus initialConfig und
+        // schreibt beim Speichern nur noch den globalen Teil (ADR 0111) —
+        // was andere Reiter inzwischen geändert haben, bleibt unberührt.
         return (
           <SetupWizard
             mode="settings"
-            focus={settingsFocus}
+            onNavigate={navigate}
             initialConfig={config}
             onDone={(c) => setConfig(c)}
           />
@@ -601,6 +649,33 @@ function App() {
           </div>
         )}
         {slavesLoaded && <SlaveConnectBanner slaves={slaves} />}
+        {rueckfrage && (
+          // Rückfrage in der Seite statt Browser-Dialog: ein Reiter hat
+          // ungespeicherte Zahl- oder Textfelder.
+          <div
+            role="alertdialog"
+            aria-label="Ungespeicherte Änderungen"
+            className="flex flex-wrap items-center gap-3 bg-amber-100 px-4 py-2 text-sm text-amber-900"
+          >
+            <span className="flex-1 font-medium">
+              Ungespeicherte Änderungen verwerfen?
+            </span>
+            <button
+              type="button"
+              onClick={() => wechseln(rueckfrage.view, rueckfrage.abschnitt)}
+              className="rounded-lg bg-amber-700 px-3 py-1 text-white hover:bg-amber-800"
+            >
+              Verwerfen
+            </button>
+            <button
+              type="button"
+              onClick={() => setRueckfrage(null)}
+              className="rounded-lg border border-amber-400 bg-white px-3 py-1 hover:bg-amber-50"
+            >
+              Zurück
+            </button>
+          </div>
+        )}
         <AppShell
           current={view}
           config={config}

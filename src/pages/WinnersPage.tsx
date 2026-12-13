@@ -5,7 +5,9 @@
 import { Check, Info, Trophy, Tv } from "lucide-react";
 import { useEffect, useState } from "react";
 import { setWinnersSelection, winnersOverview } from "../api";
-import type { DisciplineResult } from "../types";
+import { MonitoreEinschalten } from "../components/MonitoreEinschalten";
+import type { AppConfig, DisciplineResult } from "../types";
+import { useTeilSpeichern } from "./einstellungen/teilSpeichern";
 
 // Kurzer Gold-Spieler-Vorschau-Text (Name + Verein) für die Auswahlliste.
 function goldPreview(d: DisciplineResult): string {
@@ -19,7 +21,15 @@ function goldPreview(d: DisciplineResult): string {
   return club ? `${names} (${club})` : names;
 }
 
-export function WinnersPage() {
+export function WinnersPage({
+  config,
+  onConfigSaved,
+}: {
+  config: AppConfig;
+  onConfigSaved: (c: AppConfig) => void;
+}) {
+  const schalter = useTeilSpeichern(onConfigSaved);
+  const an = config.court_monitor.enabled;
   const [disciplines, setDisciplines] = useState<DisciplineResult[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
 
@@ -48,6 +58,27 @@ export function WinnersPage() {
     setWinnersSelection(drawId).catch(() => {});
   };
 
+  const einschalt = (
+    <MonitoreEinschalten
+      config={config}
+      laeuft={schalter.lage.art === "laeuft"}
+      fehler={schalter.lage.art === "fehler" ? schalter.lage.text : undefined}
+      onSchalten={(v) =>
+        void schalter.speichern([{ abschnitt: "schalter", funktion: "monitore", an: v }])
+      }
+    />
+  );
+  if (!an) {
+    return (
+      <main className="mx-auto flex min-h-full max-w-4xl flex-col gap-5 p-6 text-slate-800">
+        <header>
+          <h1 className="text-2xl font-semibold leading-tight">Siegerehrung</h1>
+        </header>
+        {einschalt}
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex min-h-full max-w-4xl flex-col gap-5 p-6 text-slate-800">
       <header className="flex items-center gap-3">
@@ -62,6 +93,8 @@ export function WinnersPage() {
           {selected == null ? "nichts live" : "live"}
         </span>
       </header>
+
+      {einschalt}
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold text-slate-700">Disziplin wählen</h2>

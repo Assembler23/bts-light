@@ -230,7 +230,7 @@ Ist im Setup **„Zettel automatisch drucken"** eingeschaltet, geht das Blatt vo
 selbst an den eingestellten Drucker. **Wann**, legt die Auswahl **„Drucken:"**
 darunter fest — **„bei der Feldvergabe"** (Voreinstellung, dieser Abschnitt)
 oder **„schon beim Aufruf in die Vorbereitung"** (nächster Abschnitt).
-<!-- pruef: "Zettel automatisch drucken" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Zettel automatisch drucken" in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
 
 Bei der Feldvergabe druckt bts-light, sobald ein Spiel
 
@@ -272,7 +272,7 @@ Mit **„Drucken: schon beim Aufruf in die Vorbereitung"** (seit v0.9.373, Spec
 [zettel-druck-bei-aufruf](features/zettel-druck-bei-aufruf.md), ADR 0082) kommt
 der Zettel, sobald ein Spiel **gerufen** ist — so gehen Spieler und
 Schiedsrichter mit dem Blatt zum Feld.
-<!-- pruef: "schon beim Aufruf in die Vorbereitung" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "schon beim Aufruf in die Vorbereitung" in src/pages/einstellungen/SchiedsrichterAbschnitte.tsx -->
 
 - **Gerufen** heißt: über „In Vorbereitung" am Turnier-PC, im TL-Web oder von
   der Meetingpoint-Automatik. Eine gelbe Markierung in BTP, die

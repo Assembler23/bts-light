@@ -19,7 +19,7 @@ Entscheidungen: ADR [0071](adr/0071-meetingpoint-zustand-ein-store.md)–[0075](
 ## Einschalten
 
 Einstellungen → Abschnitt **Meetingpoint** → Häkchen **Meetingpoint verwenden**.
-<!-- pruef: "Meetingpoint verwenden" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Meetingpoint verwenden" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 Alle Meetingpoint-Schalter sind ab Werk aus.
 <!-- pruef: /enabled: false,\n            require_umpire: false,\n            strict_auto_assign: false,/ in src-tauri/src/config.rs -->
 
@@ -186,7 +186,7 @@ da sind.
 ## Nur spielbereite Partien aufs Feld
 
 Häkchen **Automatische Feldvergabe nur für spielbereite Partien**:
-<!-- pruef: "Automatische Feldvergabe nur für spielbereite Partien" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Automatische Feldvergabe nur für spielbereite Partien" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 
 - Die Automatik vergibt Felder nur noch an spielbereite Partien — im
   Mehr-Hallen-Turnier nur an Felder der Halle, in die gerufen wurde.
@@ -200,7 +200,7 @@ Häkchen **Automatische Feldvergabe nur für spielbereite Partien**:
 ## Automatisch zum Meetingpoint rufen
 
 **Partien automatisch zum Meetingpoint rufen**:
-<!-- pruef: "Partien automatisch zum Meetingpoint rufen" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Partien automatisch zum Meetingpoint rufen" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 
 | Einstellung | Wirkung |
 |---|---|
@@ -209,7 +209,7 @@ Häkchen **Automatische Feldvergabe nur für spielbereite Partien**:
 | **höchstens je Halle** | Obergrenze gerufener Partien (ab Werk 4). |
 | **Nur angesetzte Spiele automatisch rufen** | Die Automatik ruft nur Spiele, die in BTP angesetzt sind, also eine geplante Zeit haben (ab Werk aus). Spiele ohne Ansetzung überspringt sie; die ruft die Turnierleitung von Hand. |
 <!-- pruef: /fixed_per_hall: 2,\n            horizon_minutes: 10,\n            buffer: 1,\n            cap_per_hall: 4,\n            only_scheduled: false,/ in src-tauri/src/config.rs -->
-<!-- pruef: "Nur angesetzte Spiele automatisch rufen" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Nur angesetzte Spiele automatisch rufen" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 
 - Gerufen wird in der Reihenfolge der Spielliste und in die Halle, die für
   das Spiel feststeht. Im Mehr-Hallen-Turnier ruft die Automatik keine
@@ -236,7 +236,7 @@ Derselbe Satz steht auch am Ende der automatischen Ansage der Fehlenden
 Vorbereitungs-Ansage**, je für deutsche und englische Ansagen — etwa
 „Bitte zum Meetingpoint neben der Tribüne gehen.“ Leer lassen schaltet den
 Zusatz ab; **Vorgabe wiederherstellen** holt den Standardtext zurück.
-<!-- pruef: "Vorgabe wiederherstellen" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Vorgabe wiederherstellen" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 
 Gesprochen wird der Text, der am Turnier-PC eingestellt ist — auch auf den
 Ansage-Seiten im Browser. Nur der Nachruf-Knopf am Ansage-Slave (eigener
@@ -254,7 +254,7 @@ PC einer fernen Halle) spricht ihn nicht.
   „<Name>, bitte zum Meetingpoint in <Halle>." Genau einmal je
   Partie, auch über einen Neustart hinweg. Weitere Nachrufe wie gewohnt von
   Hand.
-<!-- pruef: "Fehlende automatisch zum Meetingpoint ansagen (einmal)" in src/pages/SetupWizard.tsx -->
+<!-- pruef: "Fehlende automatisch zum Meetingpoint ansagen (einmal)" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
 
 ## Anwesenheit am Zähl-Tablet
 
