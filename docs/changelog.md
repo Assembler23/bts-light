@@ -5,6 +5,15 @@ werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
+
+## v0.9.490
+
+- **Liveticker-Ziel als Aufklappliste mit Verbandslogo** – statt elf Kacheln untereinander eine Liste mit den
+  Logos der Verbände (von badhub.de, eingebaut, auch ohne Internet), „Anderes Turnier (manuell)“ ganz unten,
+  bedienbar mit Pfeiltasten. Der Knopf „Code“ steht einmal neben der Liste.
+- **Assistent: „Nur speichern, Liveticker noch nicht starten“** – im letzten Schritt neben „Speichern & Liveticker
+  starten“. Läuft die Übertragung schon, heißt der Knopf „Speichern & neu starten“. Eine Fehlermeldung nach dem
+  Speichern sagt jetzt richtig, ob das Speichern oder nur der Start der Übertragung scheiterte.
 ## v0.9.489
 
 - **Einrichtungsassistent** (Spec `einstellungen-entschlacken`, ADR 0111) – der erste Start führt in höchstens

@@ -136,10 +136,13 @@ Knopf zum Kopieren.
 
 ### 1 · Liveticker-Ziel
 
-**Verband wählen.** Elf Kacheln: BVBB, BVRP, HBV, BBV (Bayern), BWBV, NBV,
-BVS (Sachsen), BVR (Rheinland), SBV (Saarland), **GR-NO** für Turniere der
-DBV-Gruppe Nord (etwa die Norddeutschen Meisterschaften) und **DBV** für
-Turniere des Deutschen Badminton-Verbands. Ein Turnier gehört unter die Kachel
+**Verband wählen.** Eine Aufklappliste mit dem Logo jedes Verbands: BVBB,
+BVRP, HBV, BBV (Bayern), BWBV, NBV, BVS (Sachsen), BVR (Rheinland), SBV
+(Saarland), **GR-NO** für Turniere der DBV-Gruppe Nord (etwa die
+Norddeutschen Meisterschaften) und **DBV** für Turniere des Deutschen
+Badminton-Verbands; ganz unten **Anderes Turnier (manuell)**. Die Liste lässt
+sich auch mit den Pfeiltasten bedienen. Die Logos sind eingebaut und
+erscheinen auch ohne Internet. Ein Turnier gehört unter den Eintrag
 des Verbands, unter dem es auf badhub steht — nur dann verlinken sich
 Turnierseite und Liveticker, und die TP-Datei wird angenommen. Die Wahl
 <!-- pruef: /id: "dbv"/ in src/presets.ts -->
@@ -150,8 +153,9 @@ Turnierseite und Liveticker, und die TP-Datei wird angenommen. Die Wahl
 setzt Adresse und Zugangspasswort des Livetickers automatisch — du musst nichts
 eintippen. Voreingestellt ist BVBB, sofern sich aus einer vorhandenen
 Einrichtung nichts anderes ergibt.
+<!-- pruef: "Anderes Turnier (manuell)" in src/components/VerbandWahl.tsx -->
 
-Rechts an jeder Kachel sitzt ein Knopf **Code**. Er kopiert den Einzeiler für
+Rechts neben der Liste sitzt ein Knopf **Code**. Er kopiert den Einzeiler für
 die „Jetzt live"-Box in die Zwischenablage — den kann eine Vereins-Webseite
 einbinden, um den Liveticker direkt anzuzeigen.
 
