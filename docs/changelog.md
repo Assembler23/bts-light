@@ -6,6 +6,12 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
 
+## v0.9.491
+
+- **Sicherheits-Update der Abhängigkeiten** – cookie 0.18.3 (über Tauri; CVE-2026-140014: Nonces privater
+  Cookies konnten sich in geforkten Prozessen wiederholen). Die betroffene Funktion (Feature `private`) ist in
+  bts-light gar nicht eingebaut; das Update schließt den Hinweis trotzdem. Für Nutzer ändert sich nichts.
+
 ## v0.9.490
 
 - **Liveticker-Ziel als Aufklappliste mit Verbandslogo** – statt elf Kacheln untereinander eine Liste mit den
