@@ -1,7 +1,7 @@
 {
   "name": "bts-light",
   "private": true,
-  "version": "0.9.491",
+  "version": "0.9.492",
   "type": "module",
   "scripts": {
     "dev": "vite",

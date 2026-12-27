@@ -7999,13 +7999,9 @@ pub async fn pending_announce_jobs(
         .clone();
     let hall = config.announce.announce_hall.clone();
     if config.slave_mode {
-        // Cloud-Ansage-Slave: **Noch nicht unterstützt.** Der Relay-Zustand
-        // (`cloud_announce_state`) trägt bis heute keine Ansage-Aufträge; der
-        // Weg dorthin entsteht mit der Cloud-Anbindung der
-        // Turnierleitungs-Seite. Bis dahin bleibt die ferne Halle stumm —
-        // aber ehrlich: Da sich der Slave nie als Ansage-Gerät meldet, sieht
-        // die Turnierleitung die Warnung „kein Ansage-Gerät verbunden" und
-        // weiß, dass sie per Funk rufen muss. Siehe docs/announcements.md.
+        // Cloud-Ansage-Slave: Seine Aufträge kommen mit dem Relay-Stand
+        // (`cloud_announce_state`, Spec `ansage-ferne-halle`) und werden in
+        // `CloudAnnounceSlave` gesprochen — hier gibt es für ihn nichts.
         if !config.master_namespace.trim().is_empty() {
             return Ok(Vec::new());
         }
@@ -8096,6 +8092,52 @@ pub struct CloudPrepared {
     pub called_at_ms: u64,
 }
 
+/// Ein Ansage-Auftrag für den Cloud-Slave (Spec `ansage-ferne-halle`): der
+/// Auftrag wie am Turnier-PC, dazu der Meetingpoint-Satz, den nur der
+/// Turnier-PC kennt.
+#[derive(serde::Serialize)]
+pub struct CloudAnnounceJob {
+    #[serde(flatten)]
+    pub job: crate::tablet::state::AnnounceJob,
+    /// Gleiche Form wie `PreparationView.meetingpoint_ansage`.
+    pub meetingpoint_ansage: Option<relay_proto::MpAnsageWire>,
+}
+
+/// Aufträge vom Relay in die Form des Turnier-PCs zurückführen. Ein Auftrag,
+/// den dieser Stand nicht versteht (neuere Ansageart, veränderter Rumpf),
+/// wird **einzeln** übersprungen — wie im Hallennetz
+/// (`announce_jobs_aus_json`): An einem einzigen Eintrag darf nicht die ganze
+/// Charge scheitern.
+fn cloud_jobs(jobs: Vec<relay_proto::AnsageAuftragWire>, now_ms: u64) -> Vec<CloudAnnounceJob> {
+    use crate::tablet::state::{AnnounceJob, AnnounceJobKind};
+    let gesamt = jobs.len();
+    let out: Vec<CloudAnnounceJob> = jobs
+        .into_iter()
+        .filter_map(|w| {
+            let mut obj = w.rumpf;
+            obj.insert("id".into(), w.id.into());
+            obj.insert("hall".into(), w.hall.into());
+            obj.insert(
+                "createdAtMs".into(),
+                now_ms.saturating_sub(w.alter_ms).into(),
+            );
+            let job: AnnounceJob = serde_json::from_value(serde_json::Value::Object(obj)).ok()?;
+            (job.kind != AnnounceJobKind::Unknown).then_some(CloudAnnounceJob {
+                job,
+                meetingpoint_ansage: w.meetingpoint_ansage,
+            })
+        })
+        .collect();
+    if out.len() < gesamt {
+        tracing::info!(
+            "{} von {gesamt} Ansage-Aufträgen aus der Cloud übersprungen (unbekannt oder unlesbar) \
+             — vermutlich ein Turnier-PC mit neuerem Stand",
+            gesamt - out.len()
+        );
+    }
+    out
+}
+
 #[derive(serde::Serialize)]
 pub struct CloudAnnounce {
     pub courts: Vec<CloudAnnounceCourt>,
@@ -8103,6 +8145,9 @@ pub struct CloudAnnounce {
     /// Aufgerufene Spiele der eigenen Halle (Slave-Spielübersicht + Nachruf,
     /// Cluster C Stufe 2). Leer bei altem Relay/Master oder ohne Aufrufe.
     pub prepared: Vec<CloudPrepared>,
+    /// Ansage-Aufträge der Halle (Spec `ansage-ferne-halle`); leer ohne
+    /// `jobs_since` oder bei altem Relay.
+    pub jobs: Vec<CloudAnnounceJob>,
     /// Stimme der vom Master geerbten Azure-Config (ADR 0003), `None` ohne
     /// Vererbung. Bewusst nur die Stimme: der Key bleibt im Backend.
     pub azure_voice: Option<String>,
@@ -8122,14 +8167,17 @@ pub struct CloudAnnounce {
 pub async fn cloud_announce_state(
     state: State<'_, AppState>,
     since: u64,
+    jobs_since: Option<u64>,
+    ansage: Option<bool>,
 ) -> Result<CloudAnnounce, String> {
-    let (ns, hall, slave_id) = {
+    let (ns, hall, slave_id, ansage_an) = {
         let cfg = state.config.lock().expect("Config-Mutex nicht vergiftet");
         if !cfg.slave_mode || cfg.master_namespace.trim().is_empty() {
             return Ok(CloudAnnounce {
                 courts: Vec::new(),
                 freetext: Vec::new(),
                 prepared: Vec::new(),
+                jobs: Vec::new(),
                 azure_voice: None,
                 azure_discipline_voices: std::collections::HashMap::new(),
                 azure_dienst: None,
@@ -8139,10 +8187,20 @@ pub async fn cloud_announce_state(
             cfg.master_namespace.clone(),
             cfg.announce.announce_hall.clone(),
             cfg.install_id.clone(),
+            cfg.announce.enabled,
         )
     };
-    let fetched =
-        crate::tablet::relay_client::fetch_announce_state(&ns, &hall, since, &slave_id).await;
+    let fetched = crate::tablet::relay_client::fetch_announce_state(
+        &ns,
+        &hall,
+        since,
+        &slave_id,
+        jobs_since,
+        // Nur wer hier wirklich spricht, zählt am Master als
+        // Ansage-Gerät: Schalter der Oberfläche UND gespeicherte Config.
+        ansage.unwrap_or(false) && ansage_an,
+    )
+    .await;
     // Geerbte Azure-Config nur bei erfolgreichem Poll übernehmen – ein
     // Netz-Aussetzer soll die Vererbung nicht verwerfen (ADR 0003). Ein
     // erfolgreicher Poll ist dagegen autoritativ, auch wenn er `None`
@@ -8203,10 +8261,12 @@ pub async fn cloud_announce_state(
             called_at_ms: p.called_at_ms,
         })
         .collect();
+    let jobs = cloud_jobs(st.jobs, now_ms());
     Ok(CloudAnnounce {
         courts,
         freetext,
         prepared,
+        jobs,
         azure_voice,
         azure_discipline_voices,
         azure_dienst,
@@ -13319,5 +13379,91 @@ mod ausfall_tests {
         let erg = ansage_vertonen_kern(&stimme, &ssml, Some(&teile), lauf, &mut buchungen).await;
         assert_eq!(erg.err().map(|f| f.kennwort), Some("frist"));
         assert_eq!(buchungen, vec![(ansage_zeichen(&teile[0]), false)]);
+    }
+}
+
+#[cfg(test)]
+mod ansage_ferne_halle_tests {
+    use super::cloud_jobs;
+    use crate::tablet::relay_client::auftrag_wire;
+    use crate::tablet::state::{AnnounceJob, AnnounceJobKind};
+
+    fn job(id: u64, hall: &str, kind: AnnounceJobKind) -> AnnounceJob {
+        AnnounceJob {
+            id,
+            hall: hall.into(),
+            created_at_ms: 100_000,
+            kind,
+        }
+    }
+
+    #[test]
+    fn auftrag_kommt_beim_slave_an_wie_er_abging() {
+        // Hin (Turnier-PC → Draht) und zurück (Draht → Slave) ohne Verlust:
+        // Ansageart, Felder, Halle; die Zeit folgt dem Alter.
+        let mp = crate::config::MpAnsageZusatz {
+            de: "Bitte zum Meetingpoint gehen.".into(),
+            en: "Please proceed.".into(),
+        };
+        let jobs = [
+            job(
+                1,
+                "Halle 2",
+                AnnounceJobKind::CourtCall {
+                    court_id: 7,
+                    match_id: 9,
+                    stage: 3,
+                    side: relay_proto::PrepCallSide::Team2,
+                },
+            ),
+            job(
+                2,
+                "Halle 2",
+                AnnounceJobKind::MeetingpointCall {
+                    match_id: 5,
+                    sr: vec!["Meier".into()],
+                    ar: vec![],
+                },
+            ),
+        ];
+        let wire: Vec<_> = jobs
+            .iter()
+            .map(|j| auftrag_wire(j, 101_500, Some(&mp)).unwrap())
+            .collect();
+        assert_eq!(wire[0].alter_ms, 1_500);
+        // Der Meetingpoint-Satz hängt nur an Vorbereitungs-Aufträgen.
+        assert!(wire[0].meetingpoint_ansage.is_none());
+        assert_eq!(
+            wire[1].meetingpoint_ansage.as_ref().map(|m| m.de.as_str()),
+            Some("Bitte zum Meetingpoint gehen.")
+        );
+        // Über den Draht (JSON), wie es das Relay durchreicht.
+        let ueber_draht: Vec<relay_proto::AnsageAuftragWire> =
+            serde_json::from_str(&serde_json::to_string(&wire).unwrap()).unwrap();
+        let an = cloud_jobs(ueber_draht, 200_000);
+        assert_eq!(an.len(), 2);
+        assert_eq!(an[0].job.kind, jobs[0].kind);
+        assert_eq!(an[0].job.hall, "Halle 2");
+        assert_eq!(an[0].job.created_at_ms, 198_500);
+        assert_eq!(an[1].job.kind, jobs[1].kind);
+        // Das Frontend liest dieselben Feldnamen wie im Hallennetz.
+        let v = serde_json::to_value(&an[0]).unwrap();
+        assert_eq!(v["kind"], "court_call");
+        assert_eq!(v["courtId"], 7);
+        assert_eq!(v["side"], "team2");
+        assert_eq!(v["id"], 1);
+    }
+
+    #[test]
+    fn unbekannter_auftrag_kostet_nicht_die_ganze_charge() {
+        let roh = r#"[
+            {"id":1,"hall":"B","kind":"aus_der_zukunft","x":1},
+            {"id":2,"hall":"B","kind":"court_call","courtId":"kaputt"},
+            {"id":3,"hall":"B","kind":"start_play","courtId":4,"matchId":8}
+        ]"#;
+        let w: Vec<relay_proto::AnsageAuftragWire> = serde_json::from_str(roh).unwrap();
+        let an = cloud_jobs(w, 1_000);
+        assert_eq!(an.len(), 1);
+        assert_eq!(an[0].job.id, 3);
     }
 }

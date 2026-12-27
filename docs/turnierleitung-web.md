@@ -1160,6 +1160,11 @@ Gesprochen wird nie auf diesem Gerät: Die Seite beauftragt die Ansage, und
 gesprochen wird sie dort, wo die Anlage hängt. Hört in der Zielhalle gerade
 kein Ansage-Gerät zu, sagt die Seite das ausdrücklich.
 
+Das gilt auch für eine **ferne Halle** ohne Netz zum Turnier-PC: Ihr
+Ansage-PC holt die Aufrufe seiner Halle seit v0.9.492 über badhub.de ab.
+Gedrückt werden kann in jeder Halle; ein TL-Gerät in der fernen Halle
+koppelt man wie jedes andere über die Cloud.
+
 ### Schiedsrichter einteilen
 
 Spielt das Turnier mit Schiedsrichtern (Einstellungen → Schiedsrichter),

@@ -865,6 +865,10 @@ pub struct TabletState {
     announce_seq: AtomicU64,
     /// Zuletzt gesehene Ansage-Geräte: Halle (klein) → Zeitpunkt des Abrufs.
     announce_listeners: RwLock<HashMap<String, u64>>,
+    /// Hallen der Cloud-Ansage-Slaves, die Aufträge sprechen (Spec
+    /// `ansage-ferne-halle`) — aus der Slave-Liste des Relays, samt
+    /// Zeitpunkt der letzten Abfrage. Leer ohne Cloud oder ohne Slave.
+    ferne_ansage: RwLock<(Vec<String>, u64)>,
     /// Ansagen für die Browser-Seite `/ansage` samt deren Zuhörern (Spec
     /// `ansage-im-browser`) — nur im RAM.
     ansage: crate::tablet::ansage::AnsageStore,
@@ -5260,6 +5264,40 @@ impl TabletState {
             .collect()
     }
 
+    /// Aufträge mit `id > since` für die ferne Halle (Spec
+    /// `ansage-ferne-halle`): alle Hallen, ohne verfallene und **ohne**
+    /// `court_assigned` — die Erst-Ansage erkennt der Cloud-Slave selbst und
+    /// spräche sie sonst doppelt.
+    ///
+    /// Anders als [`Self::announce_jobs_since`] zählt dieser Abruf **nicht**
+    /// als Ansage-Gerät: Er stammt vom eigenen Relay-Client, nicht von einem
+    /// Gerät, das spricht.
+    pub fn announce_jobs_fuer_relay(&self, since: u64, now_ms: u64) -> Vec<AnnounceJob> {
+        self.announce_jobs
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|j| j.id > since)
+            .filter(|j| j.created_at_ms + ANNOUNCE_JOB_TTL_MS > now_ms)
+            .filter(|j| !matches!(j.kind, AnnounceJobKind::CourtAssigned { .. }))
+            .cloned()
+            .collect()
+    }
+
+    /// Merkt sich die Hallen der Cloud-Ansage-Slaves, die gerade Aufträge
+    /// sprechen (Spec `ansage-ferne-halle`). Der Relay-Client fragt die
+    /// Slave-Liste regelmäßig ab und meldet sie hier; die Prüfung in
+    /// [`Self::has_announce_listener`] verfällt mit derselben Frist wie bei
+    /// den Geräten im Hallennetz.
+    pub fn ferne_ansage_setzen(&self, hallen: Vec<String>, now_ms: u64) {
+        let hallen: Vec<String> = hallen
+            .into_iter()
+            .take(MAX_ANNOUNCE_LISTENERS)
+            .map(|h| h.chars().take(128).collect())
+            .collect();
+        *self.ferne_ansage.write().unwrap() = (hallen, now_ms);
+    }
+
     /// Hört in dieser Halle gerade ein Ansage-Gerät zu?
     ///
     /// **Spiegelbild der Zustellung** in [`Self::announce_jobs_since`]: Ein
@@ -5275,6 +5313,17 @@ impl TabletState {
         // sprechen kann und der Ton freigeschaltet ist.
         if self.ansage.hat_seite(hall, now_ms) {
             return true;
+        }
+        // Ein Cloud-Ansage-Slave, der Aufträge spricht, zählt genauso (Spec
+        // `ansage-ferne-halle`) — dieselbe Hallenregel wie bei der
+        // Zustellung im Relay (`halle_passt`).
+        {
+            let g = self.ferne_ansage.read().unwrap();
+            if g.1 + ANNOUNCE_LISTENER_TTL_MS > now_ms
+                && g.0.iter().any(|h| relay_proto::halle_passt(hall, h))
+            {
+                return true;
+            }
         }
         let h = hall.trim().to_lowercase();
         self.announce_listeners
@@ -7027,6 +7076,64 @@ pub(crate) mod tests {
             st.has_announce_listener("", 10_000),
             "das Gerät in Halle A hört auch den Aufruf ohne Halle"
         );
+    }
+
+    #[test]
+    fn relay_bekommt_auftraege_ohne_erst_ansage_und_ohne_zuhoerer_meldung() {
+        // Spec `ansage-ferne-halle`: Der Relay-Client holt alle Hallen ab,
+        // ohne `court_assigned` (der Cloud-Slave erkennt neue Spiele selbst)
+        // — und sein Abruf macht niemanden zum Ansage-Gerät.
+        let st = TabletState::default();
+        let a = st.publish_announce_job(
+            "Halle 2".into(),
+            AnnounceJobKind::CourtCall {
+                court_id: 7,
+                match_id: 9,
+                stage: 2,
+                side: relay_proto::PrepCallSide::Both,
+            },
+            10_000,
+        );
+        st.publish_announce_job(
+            "Halle 2".into(),
+            AnnounceJobKind::CourtAssigned {
+                court_id: 7,
+                match_id: 9,
+            },
+            10_000,
+        );
+        let b = st.publish_announce_job(
+            "Halle 1".into(),
+            AnnounceJobKind::StartPlay {
+                court_id: 1,
+                match_id: 2,
+            },
+            10_000,
+        );
+        let jobs = st.announce_jobs_fuer_relay(0, 10_000);
+        assert_eq!(jobs.iter().map(|j| j.id).collect::<Vec<_>>(), vec![a, b]);
+        assert_eq!(st.announce_jobs_fuer_relay(a, 10_000).len(), 1);
+        assert!(st
+            .announce_jobs_fuer_relay(0, 10_000 + ANNOUNCE_JOB_TTL_MS)
+            .is_empty());
+        assert!(!st.has_announce_listener("Halle 2", 10_000));
+    }
+
+    #[test]
+    fn ein_cloud_slave_der_auftraege_spricht_zaehlt_als_ansage_geraet() {
+        let st = TabletState::default();
+        assert!(!st.has_announce_listener("Halle 2", 10_000));
+        st.ferne_ansage_setzen(vec!["halle 2 ".into()], 10_000);
+        assert!(st.has_announce_listener("Halle 2", 10_000));
+        assert!(
+            !st.has_announce_listener("Halle 1", 10_000),
+            "nur seine Halle"
+        );
+        // Bleibt die Abfrage aus, verfällt die Zusage wie im Hallennetz.
+        assert!(!st.has_announce_listener("Halle 2", 10_000 + ANNOUNCE_LISTENER_TTL_MS));
+        // Eine leere Meldung (Slave weg oder Ansagen aus) nimmt sie zurück.
+        st.ferne_ansage_setzen(Vec::new(), 20_000);
+        assert!(!st.has_announce_listener("Halle 2", 20_000));
     }
 
     #[test]

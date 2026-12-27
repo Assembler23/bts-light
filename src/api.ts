@@ -496,8 +496,15 @@ export const tournamentStats = (): Promise<TournamentStats | null> =>
   invoke("tournament_stats");
 
 /** Cloud-Ansage-Slave: Hallen-Matches + neue Freitexte aus dem Master-Relay. */
-export const cloudAnnounceState = (since: number): Promise<CloudAnnounce> =>
-  invoke("cloud_announce_state", { since });
+/** `jobsSince`: Cursor der Ansage-Aufträge (Spec `ansage-ferne-halle`);
+ *  `ansage`: spricht dieses Gerät Aufträge (zählt dann am Master als
+ *  Ansage-Gerät seiner Halle). */
+export const cloudAnnounceState = (
+  since: number,
+  jobsSince?: number,
+  ansage?: boolean,
+): Promise<CloudAnnounce> =>
+  invoke("cloud_announce_state", { since, jobsSince, ansage });
 
 /** Master: ferne Hallen (Cloud-Slaves) samt Online-Status. */
 export const cloudSlaves = (): Promise<SlaveInfo[]> => invoke("cloud_slaves");
