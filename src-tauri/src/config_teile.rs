@@ -148,6 +148,9 @@ pub enum ConfigTeil {
     },
     DisziplinenHalle {
         regeln: Vec<DisciplineHallRule>,
+        /// [`crate::config::AutoAssignConfig::rule_hall_replaces_call`].
+        #[serde(default)]
+        ersetzt_aufruf: bool,
     },
     Prognose {
         default_duration_mins: f64,
@@ -278,7 +281,11 @@ impl ConfigTeil {
                 cfg.auto_assign.pause_minutes = minuten(pause_minutes, 0.0);
                 cfg.auto_assign.active_hall = active_hall.trim().to_string();
             }
-            ConfigTeil::DisziplinenHalle { regeln } => {
+            ConfigTeil::DisziplinenHalle {
+                regeln,
+                ersetzt_aufruf,
+            } => {
+                cfg.auto_assign.rule_hall_replaces_call = ersetzt_aufruf;
                 // Nur vollständige Zeilen: eine Halle und Disziplin oder Auslosung.
                 cfg.discipline_hall_rules = regeln
                     .into_iter()

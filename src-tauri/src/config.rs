@@ -841,6 +841,14 @@ pub struct AutoAssignConfig {
     /// Halle und braucht KEINEN manuellen „in Vorbereitung"-Aufruf je Halle.
     /// Leer = alle Hallen (bei Mehr-Hallen dann wie bisher: Aufruf nötig).
     pub active_hall: String,
+    /// Mehr-Hallen ohne aktive Halle: Ersetzt die Halle aus einer
+    /// „Disziplinen je Halle"-Regel den Vorbereitungs-Aufruf? Für Turniere,
+    /// in denen jede Disziplin fest in einer Halle spielt — dann vergibt die
+    /// Automatik ein solches Spiel in seiner Halle, ohne dass es vorher
+    /// gerufen werden muss. Aus = wie bisher: Die Regel bindet nur, der
+    /// Aufruf bleibt Pflicht (eine Regel gilt pauschal für ganze Disziplinen
+    /// und hebt sonst die Aufruf-Pflicht für halbe Turniere auf einmal auf).
+    pub rule_hall_replaces_call: bool,
 }
 
 impl Default for AutoAssignConfig {
@@ -850,6 +858,7 @@ impl Default for AutoAssignConfig {
             wait_minutes: 1.0,
             pause_minutes: 0.0,
             active_hall: String::new(),
+            rule_hall_replaces_call: false,
         }
     }
 }
@@ -3347,6 +3356,7 @@ mod tests {
                 wait_minutes: 0.5,
                 pause_minutes: 2.0,
                 active_hall: "Halle A".to_string(),
+                rule_hall_replaces_call: true,
             },
             checkin: CheckinConfig {
                 enabled: true,

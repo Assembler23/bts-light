@@ -181,6 +181,15 @@ Welche Disziplin/Klasse in welcher Halle gespielt wird, ist einstellbar und
 Damit deckt **Turnier B** auch den Fall ab, dass Kategorie X fest in Halle A und
 andere in Halle B laufen (Felder gehen nur in ihre Halle).
 
+**Regel-Halle statt Aufruf (v0.9.493):** Im Mehr-Hallen-Betrieb ohne aktive
+Halle verlangt die Auto-Vergabe einen Vorbereitungs-Aufruf; eine Auto- oder
+Hand-Halle ersetzt ihn (ADR 0030), eine Regel-Halle bisher nicht — eine Regel
+gilt pauschal für ganze Disziplinen. Mit `auto_assign.rule_hall_replaces_call`
+(Häkchen im Abschnitt „Disziplinen je Halle", Standard aus) zählt auch die
+Regel-Halle als Ersatz (`sync.rs`, `regel_zaehlt`). Die Bindung an die Halle
+bleibt. Anlass: Turnier mit fest zugeordneten Disziplinen und einer
+Turnierleitung für zwei Hallen (Potsdam, 01/2027).
+
 ## Ansage-Slave-Modus (Phase 2, v0.9.130)
 
 Statt Audio über die Leitung zu schicken, läuft in der zweiten Halle ein

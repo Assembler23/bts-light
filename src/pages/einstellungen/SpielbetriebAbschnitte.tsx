@@ -151,6 +151,7 @@ export function DisziplinenAbschnitt({
   const { lage, speichern } = useTeilSpeichern(onConfigSaved);
   const f = useFormular(config, (c) => ({
     regeln: (c.discipline_hall_rules ?? []) as DisciplineHallRule[],
+    ersetztAufruf: c.auto_assign?.rule_hall_replaces_call ?? false,
   }));
   const regeln = f.werte.regeln;
   const setRegeln = (r: DisciplineHallRule[]) => f.setze({ regeln: r });
@@ -176,7 +177,13 @@ export function DisziplinenAbschnitt({
     cur && !halls.includes(cur) ? [...halls, cur] : halls;
 
   async function werteSpeichern() {
-    const neu = await speichern([{ abschnitt: "disziplinen_halle", regeln }]);
+    const neu = await speichern([
+      {
+        abschnitt: "disziplinen_halle",
+        regeln,
+        ersetzt_aufruf: f.werte.ersetztAufruf,
+      },
+    ]);
     if (neu) f.uebernehmen(neu);
   }
 
@@ -281,6 +288,21 @@ export function DisziplinenAbschnitt({
             >
               + Regel hinzufügen
             </button>
+            <div className="mt-2 flex flex-col gap-1">
+              <Haken
+                checked={f.werte.ersetztAufruf}
+                onChange={(an) => f.setze({ ersetztAufruf: an })}
+              >
+                Spiele mit fester Halle ohne Vorbereitungs-Aufruf vergeben
+              </Haken>
+              <p className="pl-6 text-xs text-slate-500">
+                Für Turniere, in denen jede Disziplin fest in einer Halle
+                spielt: Die automatische Feldvergabe belegt dann ein Spiel mit
+                Regel direkt in seiner Halle. Ohne Häkchen muss jedes Spiel
+                vorher „in Vorbereitung“ für seine Halle gerufen werden. Wirkt
+                nur, wenn keine aktive Halle gesetzt ist.
+              </p>
+            </div>
             <SpeichernZeile
               dirty={f.dirty}
               lage={lage}

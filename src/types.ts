@@ -389,6 +389,10 @@ export interface AutoAssignConfig {
    *  bespielten Halle pro Tag. Gesetzt = Auto-Vergabe nur dort, ohne manuellen
    *  „in Vorbereitung"-Aufruf. Leer = alle Hallen. */
   active_hall: string;
+  /** Mehr-Hallen ohne aktive Halle: Die Halle aus „Disziplinen je Halle"
+   *  ersetzt den Vorbereitungs-Aufruf (Spiel wird ohne Aufruf in seiner
+   *  Halle vergeben). Aus = Aufruf bleibt Pflicht. */
+  rule_hall_replaces_call?: boolean;
 }
 
 /** Einstellungen des Hallen-Check-Ins (Rust: config::CheckinConfig, ADR 0009).
@@ -1696,7 +1700,11 @@ export type ConfigTeil =
       pause_minutes: number;
       active_hall: string;
     }
-  | { abschnitt: "disziplinen_halle"; regeln: DisciplineHallRule[] }
+  | {
+      abschnitt: "disziplinen_halle";
+      regeln: DisciplineHallRule[];
+      ersetzt_aufruf: boolean;
+    }
   | { abschnitt: "prognose"; default_duration_mins: number }
   | {
       abschnitt: "aufruf_timer";
