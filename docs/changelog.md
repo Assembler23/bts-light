@@ -6,6 +6,13 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
 
+## v0.9.493
+
+- **Feste Halle ohne Vorbereitungs-Aufruf** – neues Häkchen unter „Disziplinen je Halle“: Spielt jede Disziplin
+  fest in einer Halle, vergibt die automatische Feldvergabe ein Spiel direkt in seiner Halle, ohne dass es vorher
+  „in Vorbereitung“ gerufen werden muss. Standard aus; ohne Häkchen bleibt der Aufruf wie bisher Pflicht. In die
+  andere Halle rutscht ein Spiel weiterhin nie.
+
 ## v0.9.492
 
 - **Aufrufe der Turnierleitung jetzt auch in der fernen Halle** (Spec `ansage-ferne-halle`) – ein Ansage-PC, der

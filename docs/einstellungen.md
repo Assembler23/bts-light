@@ -467,6 +467,20 @@ Ohne Regel gibt es keine Einschränkung. Eine Zeile, in der die Halle noch auf
 „Halle wählen …" steht, ist unvollständig und **verschwindet beim Speichern**.
 Felder ohne Hallenangabe bleiben immer erlaubt.
 
+Darunter steht das Häkchen **Spiele mit fester Halle ohne
+Vorbereitungs-Aufruf vergeben** (Voreinstellung **aus**).
+<!-- pruef: "Spiele mit fester Halle ohne Vorbereitungs-Aufruf vergeben" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
+<!-- pruef: "rule_hall_replaces_call: false" in src-tauri/src/config.rs -->
+
+Bei mehreren Hallen ohne aktive Halle vergibt die automatische Feldvergabe ein
+Spiel sonst erst, wenn es „in Vorbereitung" für seine Halle gerufen wurde —
+die Regel allein reicht nicht. Spielt jede Disziplin fest in einer Halle, setzt
+du das Häkchen: Dann belegt die Automatik ein Spiel mit Regel direkt in seiner
+Halle, ohne Aufruf. In die andere Halle rutscht es trotzdem nie. Spiele ohne
+Regel brauchen weiterhin einen Aufruf. Ist am Meetingpoint „Automatische
+Feldvergabe nur für spielbereite Partien" an, muss die Partie dort weiterhin
+bereit gemeldet sein.
+
 ### Startzeit-Prognose
 
 | Feld | Voreinstellung | Bedeutung |

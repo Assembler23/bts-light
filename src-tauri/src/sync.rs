@@ -2344,7 +2344,15 @@ impl SyncEngine {
                     // den Turnierstammdaten. Sie als Aufruf zu werten würde
                     // die Aufruf-Pflicht für halbe Turniere auf einmal
                     // aufheben — hier geht es um den Eingriff für EIN Spiel.
-                    let halle_statt_aufruf = matches!(source, Quelle::Auto | Quelle::Manual)
+                    //
+                    // Ausnahme auf ausdrücklichen Wunsch: Spielt jede
+                    // Disziplin fest in einer Halle, ist die Regel genau
+                    // das Signal, das sonst der Aufruf gibt
+                    // (`rule_hall_replaces_call`, Turnier Potsdam 01/2027).
+                    let regel_zaehlt = config.auto_assign.rule_hall_replaces_call
+                        && matches!(source, Quelle::Rule);
+                    let halle_statt_aufruf = (matches!(source, Quelle::Auto | Quelle::Manual)
+                        || regel_zaehlt)
                         && !hall.is_empty()
                         && court_hall.eq_ignore_ascii_case(hall);
                     halle_statt_aufruf
@@ -3980,6 +3988,7 @@ mod tests {
                 wait_minutes,
                 pause_minutes: 0.0,
                 active_hall: String::new(),
+                rule_hall_replaces_call: false,
             },
             ..AppConfig::default()
         }
@@ -5368,6 +5377,94 @@ mod tests {
             courts.is_empty(),
             "das Spiel wartet auf seine Halle, statt in die andere zu rutschen"
         );
+    }
+
+    fn regel_he_in(halle: &str) -> crate::config::DisciplineHallRule {
+        crate::config::DisciplineHallRule {
+            discipline: "mens_singles".into(),
+            draw_name: String::new(),
+            hall: halle.into(),
+        }
+    }
+
+    #[test]
+    fn eine_regel_halle_ersetzt_den_aufruf_nur_mit_schalter() {
+        // Turnier Potsdam 01/2027: Jede Disziplin spielt fest in einer Halle,
+        // eine Turnierleitung für beide. Ohne Schalter bleibt es bei der
+        // Aufruf-Pflicht — die Regel bindet nur.
+        let snap = zwei_hallen_ein_match();
+        let mut cfg = cfg_auto(true, 0.0);
+        cfg.discipline_hall_rules = vec![regel_he_in("Halle 2")];
+
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        tablet.set_snapshot(snap.clone());
+        let (courts, _) = engine.auto_assign(&cfg, &snap, &tablet);
+        assert!(
+            courts.is_empty(),
+            "ohne Schalter: Regel ersetzt den Aufruf nicht"
+        );
+
+        cfg.auto_assign.rule_hall_replaces_call = true;
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        tablet.set_snapshot(snap.clone());
+        let (courts, _) = engine.auto_assign(&cfg, &snap, &tablet);
+        assert_eq!(courts.len(), 1, "mit Schalter: vergeben ohne Aufruf");
+        assert_eq!(courts[0].court_id, 2, "und zwar in der Halle der Regel");
+    }
+
+    #[test]
+    fn regel_halle_mit_schalter_bindet_weiterhin() {
+        // Gegenprobe: Ist das Feld der Regel-Halle belegt, wartet das Spiel —
+        // es rutscht nicht in die andere Halle, auch wenn dort frei ist.
+        let mut snap = zwei_hallen_ein_match();
+        snap.matches.push({
+            let mut m = ready_match(8, 8);
+            m.status = MatchStatus::OnCourt;
+            m.court = Some("2".into());
+            m.court_id = Some(2);
+            m
+        });
+        let mut cfg = cfg_auto(true, 0.0);
+        cfg.discipline_hall_rules = vec![regel_he_in("Halle 2")];
+        cfg.auto_assign.rule_hall_replaces_call = true;
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        tablet.set_snapshot(snap.clone());
+        let (courts, _) = engine.auto_assign(&cfg, &snap, &tablet);
+        assert!(courts.is_empty(), "das Spiel wartet auf seine Halle");
+    }
+
+    #[test]
+    fn regel_halle_umgeht_den_strikten_meetingpoint_nicht() {
+        // Der Schalter ersetzt nur den Aufruf, nicht das Check-in-Gate des
+        // strikten Meetingpoints: Ohne „spielbereit" bleibt das Spiel stehen.
+        let snap = zwei_hallen_ein_match();
+        let mut cfg = cfg_auto(true, 0.0);
+        cfg.discipline_hall_rules = vec![regel_he_in("Halle 2")];
+        cfg.auto_assign.rule_hall_replaces_call = true;
+        cfg.meetingpoint.enabled = true;
+        cfg.meetingpoint.strict_auto_assign = true;
+        assert!(cfg.meetingpoint.strict());
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        tablet.set_snapshot(snap.clone());
+        let (courts, _) = engine.auto_assign(&cfg, &snap, &tablet);
+        assert!(courts.is_empty(), "strikter Meetingpoint bleibt maßgeblich");
+    }
+
+    #[test]
+    fn schalter_ohne_regel_aendert_nichts() {
+        // Ein Spiel ohne Regel-Halle braucht auch mit Schalter einen Aufruf.
+        let snap = zwei_hallen_ein_match();
+        let mut cfg = cfg_auto(true, 0.0);
+        cfg.auto_assign.rule_hall_replaces_call = true;
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        tablet.set_snapshot(snap.clone());
+        let (courts, _) = engine.auto_assign(&cfg, &snap, &tablet);
+        assert!(courts.is_empty());
     }
 
     #[test]

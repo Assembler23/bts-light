@@ -260,6 +260,34 @@ fn disziplinen_nur_vollstaendige_zeilen() {
 }
 
 #[test]
+fn disziplinen_speichern_den_aufruf_ersatz_mit() {
+    let alt = bestand();
+    assert!(!alt.auto_assign.rule_hall_replaces_call);
+    let neu = teile_anwenden(
+        &alt,
+        vec![teil(json!({
+            "abschnitt": "disziplinen_halle",
+            "regeln": [{"discipline": "mens_singles", "draw_name": "", "hall": "A"}],
+            "ersetzt_aufruf": true
+        }))],
+    )
+    .unwrap();
+    assert!(neu.auto_assign.rule_hall_replaces_call);
+    // Die übrigen Werte der Feldvergabe bleiben stehen.
+    assert_eq!(neu.auto_assign.active_hall, alt.auto_assign.active_hall);
+    assert_eq!(neu.auto_assign.enabled, alt.auto_assign.enabled);
+    // Ohne das Feld (älteres Frontend) gilt „aus".
+    let wieder = teile_anwenden(
+        &neu,
+        vec![teil(
+            json!({"abschnitt": "disziplinen_halle", "regeln": []}),
+        )],
+    )
+    .unwrap();
+    assert!(!wieder.auto_assign.rule_hall_replaces_call);
+}
+
+#[test]
 fn meetingpoint_laesst_schalter_und_rest_stehen() {
     let mut alt = bestand();
     alt.meetingpoint.enabled = true;
