@@ -256,6 +256,33 @@ hält sie je Namespace (`Namespace.prepared`) und gibt sie in
 Partei **lokal** in seiner Halle an (kein Rückkanal zum Master). Details:
 [announcements.md](announcements.md).
 
+**Ansage-Aufträge in die ferne Halle (Spec
+[ansage-ferne-halle](features/ansage-ferne-halle.md), v0.9.492):** Der Host
+schickt jeden neuen Ansage-Auftrag im 2-s-Takt als
+`HostFrame::AnnounceJob { job: AnsageAuftragWire }` (ohne `court_assigned`,
+die Erst-Ansage erkennt der Slave selbst). Der Wire-Typ trägt außen nur
+`id`, `hall` und `alterMs`; Ansageart und Felder stehen opak im Rumpf
+(`#[serde(flatten)]`). Eine neue Ansageart braucht so **keinen**
+Relay-Deploy. An Vorbereitungs-Aufträgen hängt `meetingpointAnsage`. Vor
+einem Vorbereitungs-Auftrag pusht der Host die gerufenen Spiele
+(`HostFrame::Prepared`, nur bei Änderung), damit der Slave das Spiel kennt.
+
+Der Relay hält die Aufträge je Namespace im RAM
+(`Namespace.ansage_auftraege`, Deckel `MAX_ANSAGE_AUFTRAEGE` = 64, je
+Auftrag `MAX_ANSAGE_AUFTRAG_LEN` = 4 KiB, Halle gekappt). Den Verfall nach
+`ANSAGE_AUFTRAG_TTL_MS` (60 s) rechnet er aus dem **Alter** mit der eigenen
+Uhr: Eine falsch gehende Host-Uhr lässt nichts sofort verfallen und nichts
+wieder aufleben. `GET /{ns}/info/announce/state` liefert sie nur mit
+`jobs_since=<id>` (Cursor), hallengefiltert nach `halle_passt`, als
+`AnnounceState.jobs`. Mit `ansage=1` meldet der Slave, dass er spricht; der
+Relay führt das in der Slave-Liste (`SlaveInfo.ansage`, `GET /{ns}/slaves`).
+Der Host fragt sie alle 10 s ab (`ferne_ansage_anstossen`) und wertet
+sprechende Slaves als Zuhörer ihrer Halle (`TabletState::ferne_ansage_setzen`).
+
+Versions-Mischungen: Ein alter Relay verwirft den unbekannten Frame still
+(es bleibt beim alten Verhalten), ein alter Slave fragt ohne `jobs_since`
+und bekommt nichts. **Relay vor App** (läuft automatisch beim main-Merge).
+
 **Hallen-Farben (Spec [features/hallen-farben.md](features/hallen-farben.md),
 ADR 0033):** Drei bestehende Frames tragen ein **optionales** Farb-Feld als
 Hex-String (`#rrggbb`, `#[serde(default)]`/`skip_serializing_if`):

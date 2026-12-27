@@ -740,6 +740,13 @@ export interface CloudPrepared {
   called_at_ms: number;
 }
 
+/** Ein Ansage-Auftrag für den Cloud-Slave (Rust: commands::CloudAnnounceJob):
+ *  derselbe Auftrag wie im Hallennetz plus der Meetingpoint-Satz, den nur der
+ *  Turnier-PC kennt. */
+export type CloudAnnounceJob = AnnounceJob & {
+  meetingpoint_ansage: { de: string; en: string } | null;
+};
+
 /** Cloud-Ansage-Status für den fernen Slave (Rust: commands::CloudAnnounce). */
 export interface CloudAnnounce {
   courts: CloudAnnounceCourt[];
@@ -747,6 +754,9 @@ export interface CloudAnnounce {
   /** Aufgerufene Spiele der eigenen Halle (Slave-Spielübersicht + Nachruf,
    *  Cluster C Stufe 2); leer bei altem Relay/Master oder ohne Aufrufe. */
   prepared: CloudPrepared[];
+  /** Ansage-Aufträge der Halle (Spec `ansage-ferne-halle`); leer bei altem
+   *  Relay oder ohne `jobsSince`. */
+  jobs?: CloudAnnounceJob[];
   /** Stimme der vom Master geerbten Azure-Config (ADR 0003); `null`, wenn
    *  keine Vererbung aktiv ist. Der Key selbst bleibt im Rust-Backend. */
   azure_voice: string | null;

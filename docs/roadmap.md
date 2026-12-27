@@ -355,6 +355,13 @@ gilt nur für Installationen, die schon vor v0.9.6 im Einsatz waren.
 
 ## Umgesetzt, aber noch nicht abgenommen
 
+- **Ansage-Aufträge in die ferne Halle** — Spec:
+  [features/ansage-ferne-halle.md](features/ansage-ferne-halle.md)
+  (v0.9.492, 27.12.2026, Schnellumsetzung vor Potsdam 02./03.01.2027). Der
+  Cloud-Ansage-Slave spricht alle TL-Aufrufe seiner Halle, das TL-Web meldet
+  ihn als Ansage-Gerät. Offen: Tag, Probelauf mit zwei getrennten Netzen,
+  Feldtest Potsdam.
+
 - **BTP nur lesen** — Spec: [features/btp-nur-lesen.md](features/btp-nur-lesen.md)
   (v0.9.482, 04.12.2026). bts-light als reiner Leser neben einem fremden
   Livescoring-Programm, das in BTP schreibt; Liveticker-Push läuft weiter.

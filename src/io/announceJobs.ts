@@ -16,6 +16,8 @@ import {
   scorekeeperAnsage,
   startPlayAnsage,
   ansageOptionen,
+  type AnsageFeld,
+  type AzureWahl,
 } from "./announceCourt";
 import {
   prepareMeetingpointMissing,
@@ -28,8 +30,8 @@ import type { AnsageZiel } from "./ansageTeilen";
 import type {
   AnnounceConfig,
   AnnounceJob,
-  AzureTtsConfig,
   Discipline,
+  PreparationCandidate,
 } from "../types";
 
 export interface JobAnsage {
@@ -37,15 +39,52 @@ export interface JobAnsage {
   ziel: AnsageZiel;
 }
 
+/** Ein Feld, gegen das ein Auftrag aufgelöst wird. */
+export type QuellenFeld = AnsageFeld & { match_id: number };
+
+/** Ein gerufenes Spiel, gegen das ein Vorbereitungs-Auftrag aufgelöst wird. */
+export type QuellenKandidat = Pick<
+  PreparationCandidate,
+  | "match_id"
+  | "discipline"
+  | "class_label"
+  | "team1"
+  | "team2"
+  | "team1_nationalities"
+  | "team2_nationalities"
+> & { call: { hall: string } | null };
+
+/**
+ * Woher ein Auftrag seine Namen bekommt (Spec `ansage-ferne-halle`). Am
+ * Turnier-PC und an den Ansage-Seiten aus dem eigenen Stand; am Cloud-Slave
+ * aus dem, was das Relay liefert.
+ */
+export interface AnsageQuelle {
+  feld(courtId: number): Promise<QuellenFeld | null>;
+  vorbereitung(): Promise<{
+    candidates: QuellenKandidat[];
+    meetingpoint_ansage?: { de: string; en: string } | null;
+  } | null>;
+}
+
+/** Der eigene Stand dieses Rechners (Turnier-PC, LAN-Slave). */
+export const lokaleQuelle: AnsageQuelle = {
+  feld: async (courtId) => {
+    const info = await tabletOverview().catch(() => null);
+    return info?.courts.find((c) => c.court_id === courtId) ?? null;
+  },
+  vorbereitung: () => preparationCandidates().catch(() => null),
+};
+
 /** Übersetzt einen Auftrag; `null` = schweigen. */
 export async function jobZuAnsage(
   job: AnnounceJob,
   cfg: AnnounceConfig,
-  azureTts?: AzureTtsConfig,
+  azureTts?: AzureWahl,
+  quelle: AnsageQuelle = lokaleQuelle,
 ): Promise<JobAnsage | null> {
   if (job.kind === "court_call") {
-    const info = await tabletOverview().catch(() => null);
-    const court = info?.courts.find((c) => c.court_id === job.courtId);
+    const court = await quelle.feld(job.courtId);
     // Nichts mehr auf dem Feld oder inzwischen ein anderes Spiel: Der
     // Aufruf wäre falsch, also lieber gar keiner.
     if (!court || court.match_id !== job.matchId) return null;
@@ -66,8 +105,7 @@ export async function jobZuAnsage(
     // MatchAnnouncer baute — Stufe 1, beide Parteien, SR/AR und Bedienung
     // gemäß Schaltern (`courtAnsage`). Steht inzwischen ein anderes Spiel
     // auf dem Feld, schweigt sie.
-    const info = await tabletOverview().catch(() => null);
-    const court = info?.courts.find((c) => c.court_id === job.courtId);
+    const court = await quelle.feld(job.courtId);
     if (!court || court.match_id !== job.matchId) return null;
     return {
       ansage: courtAnsage(court, cfg, azureTts, 1, "both"),
@@ -82,8 +120,7 @@ export async function jobZuAnsage(
 
   if (job.kind === "officials") {
     // Nur die Besetzung: Namen stehen im aktuellen Feld-Stand.
-    const info = await tabletOverview().catch(() => null);
-    const court = info?.courts.find((c) => c.court_id === job.courtId);
+    const court = await quelle.feld(job.courtId);
     if (!court) return null;
     const ansage = officialsAnsage(court, cfg, azureTts);
     return ansage
@@ -94,8 +131,7 @@ export async function jobZuAnsage(
   if (job.kind === "start_play") {
     // „Bitte mit dem Spielen beginnen": wie beim Feld-Aufruf gegen den
     // aktuellen Stand geprüft — sonst ginge die Aufforderung an die Falschen.
-    const info = await tabletOverview().catch(() => null);
-    const court = info?.courts.find((c) => c.court_id === job.courtId);
+    const court = await quelle.feld(job.courtId);
     if (!court || court.match_id !== job.matchId) return null;
     return {
       ansage: startPlayAnsage(court, cfg, azureTts),
@@ -106,8 +142,7 @@ export async function jobZuAnsage(
   if (job.kind === "scorekeeper_call") {
     // Der zugewiesene Bediener steht im aktuellen Feld-Stand; steht dort
     // inzwischen ein anderes Spiel, ist der Nachruf gegenstandslos.
-    const info = await tabletOverview().catch(() => null);
-    const court = info?.courts.find((c) => c.court_id === job.courtId);
+    const court = await quelle.feld(job.courtId);
     if (!court || court.match_id !== job.matchId) return null;
     const ansage = scorekeeperAnsage(
       court,
@@ -130,7 +165,7 @@ export async function jobZuAnsage(
     const lang = resolveAnnouncementLanguage([], cfg.language_mode);
     // Der einstellbare Meetingpoint-Satz kommt vom Turnier-PC mit der
     // Vorbereitungs-Sicht; ohne sie bleibt es beim festen Text.
-    const view = await preparationCandidates().catch(() => null);
+    const view = await quelle.vorbereitung();
     const ansage = prepareMeetingpointMissing(
       job.names,
       job.hall || undefined,
@@ -151,7 +186,7 @@ export async function jobZuAnsage(
 
   // Vorbereitungs-Aufruf: Kandidatenliste hat Namen, Disziplin und die
   // Halle des Aufrufs.
-  const view = await preparationCandidates().catch(() => null);
+  const view = await quelle.vorbereitung();
   const c = view?.candidates.find((x) => x.match_id === job.matchId);
   if (!c) return null;
   const side = job.kind === "prep_call" ? job.side : "both";

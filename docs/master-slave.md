@@ -72,8 +72,12 @@ zweite Rechner kommt **nicht** an BTP heran — er hat schlicht keine
 Turnierdaten.
 
 Dann holt er sich das Nötige über badhub.de vom Master: welche Spiele auf
-welchem Feld seiner Halle laufen und welche Freitexte anzusagen sind. Dafür
-müssen die beiden **gekoppelt** werden.
+welchem Feld seiner Halle laufen, welche Freitexte anzusagen sind und — seit
+v0.9.492 — jeden Aufruf, den die Turnierleitung für seine Halle auslöst
+(Feld erneut aufrufen, „Bitte mit dem Spielen beginnen", Bedienung
+nachrufen, Vorbereitungs-Aufrufe, Meetingpoint). Gedrückt wird im
+Turnierleitungs-Web, auch von einem Gerät in der fernen Halle. Dafür müssen
+die beiden **gekoppelt** werden.
 
 ## Koppeln in der Praxis
 
@@ -110,7 +114,7 @@ Das ist der Punkt, an dem die meisten Missverständnisse entstehen:
 |---|---|---|
 | Zähl-Tablets | **direkt am Master** (über badhub.de) | Das Ergebnis muss nach BTP, und BTP hat nur der Master. |
 | Court-Monitore / TV-Anzeigen | **direkt am Master** | Sie zeigen den Spielstand, den der Master verteilt. |
-| Ansagen | am **Slave** | Ton kommt aus den Lautsprechern vor Ort. |
+| Ansagen | am **Slave** | Ton kommt aus den Lautsprechern vor Ort. Die Aufrufe der Turnierleitung kommen über badhub.de vom Master. |
 
 Der Slave ist also **kein Zwischenhändler für Spieldaten**. Er sitzt daneben und
 redet. Ein Ergebnis, das in Halle 2 auf einem Tablet eingetragen wird, geht

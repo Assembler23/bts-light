@@ -13,6 +13,15 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
   „in Vorbereitung“ gerufen werden muss. Standard aus; ohne Häkchen bleibt der Aufruf wie bisher Pflicht. In die
   andere Halle rutscht ein Spiel weiterhin nie.
 
+## v0.9.492
+
+- **Aufrufe der Turnierleitung jetzt auch in der fernen Halle** (Spec `ansage-ferne-halle`) – ein Ansage-PC, der
+  über die Cloud an den Turnier-PC gekoppelt ist (kein gemeinsames Netz), spricht jetzt alle Aufrufe seiner Halle:
+  Feld erneut aufrufen, „Bitte mit dem Spielen beginnen“, Bedienung nachrufen, SR/AR ansagen, Vorbereitungs-Aufruf
+  und -Nachruf sowie die Aufrufe des Meetingpoints. Gedrückt wird wie gewohnt im Turnierleitungs-Web, aus jeder
+  Halle. Das TL-Web meldet „kein Ansage-Gerät“ nur noch, wenn dort wirklich keins spricht. Turnier-PC **und**
+  Ansage-PC brauchen diese Version.
+
 ## v0.9.491
 
 - **Sicherheits-Update der Abhängigkeiten** – cookie 0.18.3 (über Tauri; CVE-2026-140014: Nonces privater

@@ -427,6 +427,10 @@ bei ≥2 Hallen keine Ansage-Halle gewählt ist (sonst sagt er beide an).
 
 **Voraussetzungen (betrieblich, keine Bugs):**
 
+- **Aufrufe der Turnierleitung** (TL-Web-Knöpfe, Vorbereitungs- und
+  Meetingpoint-Aufrufe) erreichen den Cloud-Slave seit v0.9.492 über das
+  Relay (Spec [ansage-ferne-halle](features/ansage-ferne-halle.md)); beide
+  Rechner brauchen diesen Stand.
 - Master läuft mit `Cloud`/`LanAndCloud` und ist durchgängig verbunden (Single
   Point of Failure: fällt der Master oder sein LTE aus, bekommt Halle B keine
   neuen Ansagen/Zuweisungen und Ergebnisse landen nicht im BTP).

@@ -1049,9 +1049,14 @@ struct Namespace {
     court_hall: HashMap<i64, String>,
     /// Freitext-Ansagen (Master → Slave), dedupliziert nach id, Cap 50.
     freetext: Vec<relay_proto::FreetextItem>,
-    /// Cloud-Ansage-Slaves: id → (Halle, letzter Poll Unix-ms). Für die
-    /// „ferne Halle online?"-Anzeige am Master. Rein informativ.
-    slaves: HashMap<String, (String, u64)>,
+    /// Ansage-Aufträge (Master → Slave, Spec `ansage-ferne-halle`) samt
+    /// Erteilungszeit nach **Relay-Uhr**; dedupliziert nach id, Deckel
+    /// [`relay_proto::MAX_ANSAGE_AUFTRAEGE`], Verfall nach einer Minute.
+    ansage_auftraege: Vec<(relay_proto::AnsageAuftragWire, u64)>,
+    /// Cloud-Ansage-Slaves: id → (Halle, letzter Poll Unix-ms, spricht er
+    /// Aufträge?). Für die „ferne Halle online?"-Anzeige am Master und seit
+    /// Spec `ansage-ferne-halle` für dessen Zuhörer-Prüfung.
+    slaves: HashMap<String, (String, u64, bool)>,
     /// Vollständige Feld-Liste (vom Host via `HostFrame::Courts` gepusht) für
     /// das Cloud-Feldwechsel-Menü des Tablets (`/{ns}/courts`).
     courts: Vec<CourtBrief>,
@@ -1212,6 +1217,61 @@ const MAX_COURTS_PER_NS: usize = 512;
 const MAX_TL_SUBS: usize = 16;
 
 impl Namespace {
+    /// Legt einen Ansage-Auftrag des Turnier-PCs ab (Spec
+    /// `ansage-ferne-halle`). Die Erteilungszeit rechnet das Relay aus dem
+    /// mitgeschickten Alter mit der **eigenen** Uhr — so verfällt ein Auftrag
+    /// auch bei falsch gehender Host-Uhr nach genau einer Minute. Zu große
+    /// Aufträge und Doppelte verwirft es; liefert, ob abgelegt wurde.
+    fn ansage_auftrag_ablegen(
+        &mut self,
+        mut job: relay_proto::AnsageAuftragWire,
+        now: u64,
+    ) -> bool {
+        kuerze(&mut job.hall, MAX_FELD_TEXT);
+        if job.groesse() > relay_proto::MAX_ANSAGE_AUFTRAG_LEN {
+            return false;
+        }
+        let ttl = relay_proto::ANSAGE_AUFTRAG_TTL_MS;
+        self.ansage_auftraege
+            .retain(|(_, erteilt)| erteilt.saturating_add(ttl) > now);
+        if job.alter_ms >= ttl || self.ansage_auftraege.iter().any(|(j, _)| j.id == job.id) {
+            return false;
+        }
+        let erteilt = now.saturating_sub(job.alter_ms);
+        self.ansage_auftraege.push((job, erteilt));
+        let len = self.ansage_auftraege.len();
+        if len > relay_proto::MAX_ANSAGE_AUFTRAEGE {
+            self.ansage_auftraege
+                .drain(0..len - relay_proto::MAX_ANSAGE_AUFTRAEGE);
+        }
+        true
+    }
+
+    /// Noch nicht verfallene Aufträge mit `id > since` für die Halle `hall`
+    /// (leer = alle; dieselbe Regel wie am Turnier-PC, `halle_passt`). Das
+    /// Alter steht beim Ausliefern frisch im Auftrag.
+    fn ansage_auftraege_fuer(
+        &self,
+        hall: &str,
+        since: u64,
+        now: u64,
+    ) -> Vec<relay_proto::AnsageAuftragWire> {
+        let ttl = relay_proto::ANSAGE_AUFTRAG_TTL_MS;
+        self.ansage_auftraege
+            .iter()
+            .filter(|(j, erteilt)| {
+                j.id > since
+                    && erteilt.saturating_add(ttl) > now
+                    && relay_proto::halle_passt(&j.hall, hall)
+            })
+            .map(|(j, erteilt)| {
+                let mut j = j.clone();
+                j.alter_ms = now.saturating_sub(*erteilt);
+                j
+            })
+            .collect()
+    }
+
     /// Legt den Tablet-Stand eines Felds in beiden Fassungen ab: voll (für
     /// ein übernehmendes Tablet) und schlank (für Monitore).
     fn set_court_state(&mut self, court_id: i64, state: String) {
@@ -1379,6 +1439,7 @@ impl Namespace {
             turnier_timer: None,
             meetingpoint: relay_proto::MeetingpointView::default(),
             freetext: Vec::new(),
+            ansage_auftraege: Vec::new(),
             slaves: HashMap::new(),
             courts: Vec::new(),
             feld_deckel_gemeldet: false,
@@ -1495,6 +1556,7 @@ impl Namespace {
         self.begegnungen.clear();
         self.turnier_timer = None;
         self.freetext.clear();
+        self.ansage_auftraege.clear();
         self.meetingpoint = relay_proto::MeetingpointView::default();
         // Bilder und Logo geben dabei ihren Anteil am Bilder-Budget zurück.
         self.monitor = None;
@@ -2360,6 +2422,14 @@ struct AnnounceStateQuery {
     /// Slaves (für die „ferne Halle online?"-Anzeige am Master).
     #[serde(default)]
     slave: String,
+    /// Cursor der Ansage-Aufträge (Spec `ansage-ferne-halle`). Fehlt er
+    /// (älterer Slave), gibt es keine Aufträge.
+    #[serde(default)]
+    jobs_since: Option<u64>,
+    /// `1` = dieser Slave spricht Aufträge (Ansagen eingeschaltet) und zählt
+    /// am Master als Ansage-Gerät seiner Halle.
+    #[serde(default)]
+    ansage: u8,
 }
 
 /// Liefert dem Cloud-Ansage-Slave die hallengefilterten Court-Matches (für die
@@ -2384,9 +2454,9 @@ async fn announce_state(
                 // Veraltete Slaves (> 60 s ungesehen) entfernen → Slots werden
                 // frei, der Cap blockiert keine echten Slaves nach Altlasten.
                 n.slaves
-                    .retain(|_, (_, last)| now.saturating_sub(*last) < 60_000);
+                    .retain(|_, (_, last, _)| now.saturating_sub(*last) < 60_000);
                 if n.slaves.len() < 64 || n.slaves.contains_key(&id) {
-                    n.slaves.insert(id, (hall, now));
+                    n.slaves.insert(id, (hall, now, q.ansage == 1));
                 }
             }
             // Ohne Turnier-PC SOFORT 503, ohne Karenz: Ein 200 ohne
@@ -2400,8 +2470,12 @@ async fn announce_state(
                 .court_matches
                 .iter()
                 .filter(|(cid, _)| {
+                    // Dieselbe Hallenregel wie bei den Ansage-Aufträgen
+                    // (`halle_passt`): Sonst zählte ein Slave mit „halle 2"
+                    // als Zuhörer, bekäme die Aufträge, fände aber die Felder
+                    // nicht und schwiege (Review 27.12.2026).
                     let h = n.court_hall.get(cid).map(String::as_str).unwrap_or("");
-                    q.hall.is_empty() || h.is_empty() || h == q.hall
+                    relay_proto::halle_passt(h, &q.hall)
                 })
                 .map(|(cid, m)| relay_proto::AnnounceCourt {
                     court_id: *cid,
@@ -2422,13 +2496,20 @@ async fn announce_state(
             let prepared: Vec<relay_proto::PreparedMatch> = n
                 .prepared
                 .iter()
-                .filter(|p| q.hall.is_empty() || p.hall.is_empty() || p.hall == q.hall)
+                .filter(|p| relay_proto::halle_passt(&p.hall, &q.hall))
                 .cloned()
                 .collect();
+            // Ansage-Aufträge nur für Slaves, die danach fragen (ab Spec
+            // `ansage-ferne-halle`) — ein älterer Slave kennt das Feld nicht.
+            let jobs = q
+                .jobs_since
+                .map(|since| n.ansage_auftraege_fuer(&q.hall, since, now_ms()))
+                .unwrap_or_default();
             relay_proto::AnnounceState {
                 courts,
                 freetext,
                 prepared,
+                jobs,
                 // Geerbte Azure-Config (ADR 0003) — gleiche Vertrauensstufe
                 // wie der übrige Namespace-Inhalt (Bearer = install_id).
                 azure_tts: n.azure_tts.clone(),
@@ -2551,11 +2632,12 @@ async fn slaves_list(State(broker): State<Broker>, Path(ns): Path<String>) -> im
         Some(n) => n
             .slaves
             .iter()
-            .map(|(id, (hall, last))| relay_proto::SlaveInfo {
+            .map(|(id, (hall, last, ansage))| relay_proto::SlaveInfo {
                 id: id.clone(),
                 hall: hall.clone(),
                 online: now.saturating_sub(*last) < SLAVE_ONLINE_MS,
                 last_seen_ms: *last,
+                ansage: *ansage,
             })
             .collect(),
         None => Vec::new(),
@@ -7610,6 +7692,13 @@ async fn handle_host_frame(broker: &Broker, ns: &str, frame: HostFrame, sender: 
                 }
             }
         }
+        HostFrame::AnnounceJob { job } => {
+            // Ansage-Auftrag für die ferne Halle (Spec `ansage-ferne-halle`).
+            let id = job.id;
+            if !namespace.ansage_auftrag_ablegen(job, now_ms()) {
+                tracing::debug!("Ansage-Auftrag {id} verworfen (doppelt, zu alt oder zu groß)");
+            }
+        }
         HostFrame::ResultAck {
             req_id,
             ok,
@@ -9478,6 +9567,8 @@ mod tests {
                     hall: String::new(),
                     since: 0,
                     slave: "s1".into(),
+                    jobs_since: None,
+                    ansage: 0,
                 }),
             )
             .await
@@ -9491,6 +9582,132 @@ mod tests {
         // Turnier-PC gerade erst weg (in der Karenz): trotzdem sofort 503.
         host_weg_seit(&broker, &ns, 0).await;
         assert_eq!(abruf().await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    // ───────────── Ansage-Aufträge in die ferne Halle ─────────────
+
+    fn auftrag(id: u64, hall: &str, alter_ms: u64) -> relay_proto::AnsageAuftragWire {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "hall": hall, "alterMs": alter_ms,
+            "kind": "court_call", "courtId": 7, "matchId": 9, "stage": 2, "side": "both"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn ansage_auftraege_filtern_nach_halle_und_cursor() {
+        let mut n = Namespace::new();
+        let now = 1_000_000;
+        assert!(n.ansage_auftrag_ablegen(auftrag(1, "Halle 2", 0), now));
+        assert!(n.ansage_auftrag_ablegen(auftrag(2, "Halle 1", 0), now));
+        assert!(n.ansage_auftrag_ablegen(auftrag(3, "", 0), now));
+        let ids =
+            |v: Vec<relay_proto::AnsageAuftragWire>| v.iter().map(|j| j.id).collect::<Vec<_>>();
+        // Groß-/Kleinschreibung und Rand zählen nicht (`halle_passt`).
+        assert_eq!(ids(n.ansage_auftraege_fuer(" halle 2", 0, now)), vec![1, 3]);
+        assert_eq!(ids(n.ansage_auftraege_fuer("Halle 2", 1, now)), vec![3]);
+        // Ohne eigene Halle hört ein Gerät alles.
+        assert_eq!(ids(n.ansage_auftraege_fuer("", 0, now)), vec![1, 2, 3]);
+        // Doppelt abgelegt wird nicht.
+        assert!(!n.ansage_auftrag_ablegen(auftrag(1, "Halle 2", 0), now));
+    }
+
+    #[test]
+    fn ansage_auftrag_verfaellt_nach_relay_uhr() {
+        let mut n = Namespace::new();
+        let now = 5_000_000;
+        // 50 s alt angekommen → noch 10 s gültig, egal was die Host-Uhr sagt.
+        assert!(n.ansage_auftrag_ablegen(auftrag(1, "A", 50_000), now));
+        let frisch = n.ansage_auftraege_fuer("A", 0, now + 9_000);
+        assert_eq!(frisch.len(), 1);
+        assert_eq!(frisch[0].alter_ms, 59_000);
+        assert!(n.ansage_auftraege_fuer("A", 0, now + 10_000).is_empty());
+        // Schon beim Eintreffen verfallen: gar nicht erst ablegen.
+        assert!(!n.ansage_auftrag_ablegen(auftrag(2, "A", 60_000), now));
+    }
+
+    #[test]
+    fn ansage_auftraege_sind_gedeckelt() {
+        let mut n = Namespace::new();
+        let now = 9_000_000;
+        for id in 1..=(relay_proto::MAX_ANSAGE_AUFTRAEGE as u64 + 10) {
+            n.ansage_auftrag_ablegen(auftrag(id, "A", 0), now);
+        }
+        let alle = n.ansage_auftraege_fuer("A", 0, now);
+        assert_eq!(alle.len(), relay_proto::MAX_ANSAGE_AUFTRAEGE);
+        // Die ältesten fliegen.
+        assert_eq!(alle[0].id, 11);
+        // Ein übergroßer Auftrag wird verworfen.
+        let mut gross = auftrag(999, "A", 0);
+        gross.rumpf.insert(
+            "fuell".into(),
+            serde_json::Value::String("x".repeat(relay_proto::MAX_ANSAGE_AUFTRAG_LEN)),
+        );
+        assert!(!n.ansage_auftrag_ablegen(gross, now));
+        // Eine überlange Halle wird gekappt, nicht verworfen.
+        assert!(n.ansage_auftrag_ablegen(auftrag(1000, &"H".repeat(500), 0), now));
+    }
+
+    #[tokio::test]
+    async fn ansage_route_liefert_auftraege_nur_auf_nachfrage() {
+        let broker = Broker::new("https://example.test/bts-relay".into());
+        let ns = test_ns();
+        let _host = turnier_mit_stand(&broker, &ns).await;
+        broker
+            .namespaces
+            .lock()
+            .await
+            .get_mut(&ns)
+            .unwrap()
+            .ansage_auftrag_ablegen(auftrag(4, "Halle 2", 0), now_ms());
+        let abruf = |jobs_since: Option<u64>, ansage: u8| {
+            let broker = broker.clone();
+            let ns = ns.clone();
+            async move {
+                let r = announce_state(
+                    State(broker),
+                    Path(ns),
+                    Query(AnnounceStateQuery {
+                        hall: "Halle 2".into(),
+                        since: 0,
+                        slave: "s1".into(),
+                        jobs_since,
+                        ansage,
+                    }),
+                )
+                .await
+                .into_response();
+                let b = axum::body::to_bytes(r.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                serde_json::from_slice::<relay_proto::AnnounceState>(&b).unwrap()
+            }
+        };
+        // Ein älterer Slave (ohne Cursor) bekommt keine Aufträge.
+        assert!(abruf(None, 0).await.jobs.is_empty());
+        let st = abruf(Some(0), 1).await;
+        assert_eq!(st.jobs.len(), 1);
+        assert_eq!(st.jobs[0].art(), "court_call");
+        // Die Slave-Liste führt, dass er Aufträge spricht.
+        let r = slaves_list(State(broker.clone()), Path(ns.clone()))
+            .await
+            .into_response();
+        let b = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let slaves: Vec<relay_proto::SlaveInfo> = serde_json::from_slice(&b).unwrap();
+        assert_eq!(slaves.len(), 1);
+        assert!(slaves[0].ansage && slaves[0].online);
+        // Ansagen am Slave aus → zählt nicht mehr als Ansage-Gerät.
+        abruf(Some(4), 0).await;
+        let r = slaves_list(State(broker.clone()), Path(ns.clone()))
+            .await
+            .into_response();
+        let b = axum::body::to_bytes(r.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let slaves: Vec<relay_proto::SlaveInfo> = serde_json::from_slice(&b).unwrap();
+        assert!(!slaves[0].ansage);
     }
 
     #[tokio::test]
@@ -9687,7 +9904,12 @@ mod tests {
             text: "Bitte Herrn Mustermann zur Turnierleitung".into(),
             hall: String::new(),
         });
-        n.slaves.insert("s1".into(), ("Halle B".into(), now_ms()));
+        n.slaves
+            .insert("s1".into(), ("Halle B".into(), now_ms(), true));
+        n.ansage_auftraege.push((
+            serde_json::from_str(r#"{"id":1,"hall":"Halle B","kind":"court_call"}"#).unwrap(),
+            now_ms(),
+        ));
         n.monitor_seen.insert("tv-1".into(), now_ms());
         n.azure_tts = Some(
             serde_json::from_value(serde_json::json!({
@@ -9752,6 +9974,7 @@ mod tests {
         assert!(n.monitor.is_none() && n.courts.is_empty() && n.freetext.is_empty());
         assert!(n.court_labels.is_empty() && n.court_hall.is_empty());
         assert!(n.slaves.is_empty() && n.monitor_seen.is_empty());
+        assert!(n.ansage_auftraege.is_empty());
         assert!(n.monitor_control.targets.is_empty());
         assert!(!n.meetingpoint.enabled && n.prepared.is_empty());
         // Feld ohne Tablet: alles weg.
