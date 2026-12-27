@@ -808,6 +808,281 @@ pub fn seiten_fuer(
     Some(docs.iter().flat_map(super::blatt::blatt).collect())
 }
 
+// ─────────────────────────── Renderer ─────────────────────────────────
+
+/// Eine Spielerzeile in der Teamspalte links.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpielerZeile {
+    pub name: String,
+    /// Verein oder Nation — nur wenn turnierweit zugeschaltet.
+    pub zusatz: String,
+}
+
+/// Alles, was ein Zettel braucht. Der Join der Quellen ist zum Zeitpunkt
+/// der Erzeugung schon passiert; der Renderer rechnet nichts mehr.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SheetDoc {
+    pub turnier: String,
+    pub disziplin: String,
+    pub runde: String,
+    pub spielnummer: Option<i64>,
+    pub feld: String,
+    pub halle: String,
+    pub datum: String,
+    pub beginn: String,
+    pub ende: String,
+    pub dauer_min: Option<i64>,
+    pub schiedsrichter: Vec<String>,
+    pub service_richter: Vec<String>,
+    pub team_a: Vec<SpielerZeile>,
+    pub team_b: Vec<SpielerZeile>,
+    pub grid: Grid,
+    /// Gewertete Satzstände (aus BTP), für den Fuß.
+    pub saetze: Vec<(i64, i64)>,
+    pub sieger: String,
+    pub ergebnisart: String,
+    /// Ist ein Turnierlogo hinterlegt? Der Kopf hält den Platz dafür frei;
+    /// ohne Logo bleibt er leer, die Kopfhöhe ändert sich nicht (ADR 0043).
+    pub logo_vorhanden: bool,
+    /// Das Logo als `data:`-URI — nur der HTML-Treiber nutzt es.
+    pub logo_uri: String,
+}
+
+/// Art im Klartext für die Protokollzeile.
+pub(crate) fn art_klartext(art: EventKind) -> &'static str {
+    match art {
+        EventKind::ServeStart => "Aufschlagfolge",
+        EventKind::CardYellow => "Verwarnung (gelb)",
+        EventKind::CardRed => "Fehler (rot)",
+        EventKind::CardBlack => "Disqualifikation (schwarz)",
+        EventKind::InjuryStart => "Behandlung Beginn",
+        EventKind::InjuryEnd => "Behandlung Ende",
+        EventKind::Suspension => "Unterbrechung",
+        EventKind::Overrule => "Überstimmung",
+        EventKind::RefereeCall => "Oberschiedsrichter gerufen",
+        EventKind::Retired => "Aufgabe",
+        EventKind::Disqualified => "Disqualifikation",
+        EventKind::Retract => "Rücknahme",
+        EventKind::TeamsCorrected => "Mannschaften berichtigt",
+    }
+}
+
+pub(crate) fn phase_klartext(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Play => "",
+        Phase::BreakEleven => " (Intervall)",
+        Phase::BreakGame => " (Satzpause)",
+        Phase::BreakInjury => " (Behandlungspause)",
+        Phase::PreMatch => " (vor dem Spiel)",
+        Phase::PostMatch => " (nach dem Spiel)",
+    }
+}
+
+/// Uhrzeit `HH:MM` aus einem Zeitstempel.
+///
+/// Ein unplausibler Wert wird zu „—" statt zu Unsinn: `ts_ms` ist auf dem
+/// Draht bewusst ungedeckelt (ein zu enger Deckel verwürfe ein legitimes
+/// spätes Ereignis mitten im Turnier), also fängt der Renderer ihn ab.
+pub(crate) fn uhrzeit(ts_ms: u64) -> String {
+    zeitstempel(ts_ms, "%H:%M")
+}
+
+/// Datum `TT.MM.JJJJ` aus einem Zeitstempel — leer, wenn unplausibel.
+fn datum(ts_ms: u64) -> String {
+    match zeitstempel(ts_ms, "%d.%m.%Y") {
+        s if s == "—" => String::new(),
+        s => s,
+    }
+}
+
+fn zeitstempel(ts_ms: u64, muster: &str) -> String {
+    use chrono::TimeZone;
+    let sekunden = (ts_ms / 1000) as i64;
+    match chrono::Local.timestamp_opt(sekunden, 0) {
+        chrono::LocalResult::Single(t) => t.format(muster).to_string(),
+        _ => "—".to_string(),
+    }
+}
+
+/// Höchstzahl Zettel je Dokument, defensiv auch hier — die Route weist
+/// zu viele Kennungen schon vor der Arbeit ab.
+fn deckel(docs: &[SheetDoc]) -> usize {
+    docs.len().min(relay_proto::MAX_SHEETS_PER_DOC)
+}
+
+fn e(s: &str) -> String {
+    relay_proto::html_escape(s)
+}
+
+/// Das hinterlegte Turnierlogo als `data:`-URI — oder `None`.
+///
+/// **Riegel gegen Fremdeingaben:** Der MIME-Typ kommt aus der
+/// Konfiguration (Upload in den Einstellungen) und landet in einem
+/// `src`-Attribut. Erlaubt sind deshalb nur vier bekannte Rasterformate;
+/// alles andere — insbesondere `image/svg+xml`, das Skript tragen kann —
+/// wird abgewiesen, ebenso alles, was nicht dem Base64-Alphabet folgt.
+pub fn logo_data_uri(logo: &crate::config::LogoConfig) -> Option<String> {
+    const ERLAUBT: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+    let mime = logo.mime.trim();
+    if !ERLAUBT.contains(&mime) || logo.data.is_empty() {
+        return None;
+    }
+    let sauber = logo
+        .data
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=');
+    if !sauber {
+        return None;
+    }
+    Some(format!("data:{};base64,{}", mime, logo.data))
+}
+
+/// Ein vollständiges, selbstgenügsames HTML-Dokument (ADR 0039/0042).
+///
+/// **Genau ein Layout, zwei Treiber, null Kopie:** Gerechnet wird das
+/// Blatt in [`super::blatt`]; hier wird die Elementliste nur noch in
+/// absolut positioniertes HTML übersetzt. Der Druck-Treiber (GDI) fährt
+/// dieselbe Liste ab — deshalb kann das Seitenbild zwischen Bildschirm und
+/// Papier nicht auseinanderlaufen.
+///
+/// Inline-CSS mit `@page`, **kein `<script>`**, keine externe URL: So
+/// bleibt das Dokument auch außerhalb des WebViews harmlos.
+///
+/// Jeder Fremdtext (Turnier-, Spieler-, Vereinsname aus BTP) läuft durch
+/// [`relay_proto::html_escape`].
+pub fn render_html(docs: &[SheetDoc]) -> String {
+    use super::blatt::{Ausrichtung, Element, Seite, SEITE_BREITE_MM, SEITE_HOEHE_MM};
+
+    let anzahl = deckel(docs);
+    let mut out = String::with_capacity(32 * 1024);
+    out.push_str(
+        r#"<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Schiedsrichterzettel</title>
+<style>
+@page { size: A4 landscape; margin: 0; }
+/* Ohne diese Anweisung lässt der WebView beim Drucken alle
+   Hintergrundfarben weg. Auf dem Blatt entstehen aber genau die
+   Innenlinien des Rasters und die grauen Zeilen als Fläche — der
+   Ausdruck käme mit Text und Außenrahmen, aber ohne Gitter,
+   während die Vorschau vollständig aussieht. */
+* {
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+body { font-family: "Helvetica Neue", Arial, sans-serif; }
+section.blatt { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
+section.blatt.letzte { page-break-after: auto; break-after: auto; }
+.li { position: absolute; background: #000; }
+.fl { position: absolute; }
+.ra { position: absolute; border-style: solid; border-color: #000; }
+.t { position: absolute; display: flex; align-items: center; overflow: hidden; line-height: 1.05; }
+.t > span { display: block; width: 100%; overflow: hidden; white-space: nowrap; }
+.t.k > span { text-overflow: ellipsis; }
+.t.mitte > span { text-align: center; }
+.t.rechts > span { text-align: right; }
+.t.fett { font-weight: 700; }
+img.logo { position: absolute; object-fit: contain; }
+</style></head><body>
+"#,
+    );
+
+    // Alle Seiten aller Zettel hintereinander — ein Druckauftrag.
+    let mut seiten: Vec<(&SheetDoc, Seite)> = Vec::new();
+    for doc in docs.iter().take(anzahl) {
+        for seite in super::blatt::blatt(doc) {
+            seiten.push((doc, seite));
+        }
+    }
+    let letzte = seiten.len().saturating_sub(1);
+
+    for (i, (doc, seite)) in seiten.iter().enumerate() {
+        out.push_str(&format!(
+            "<section class=\"blatt{}\" style=\"width:{SEITE_BREITE_MM}mm;height:{SEITE_HOEHE_MM}mm\">",
+            if i == letzte { " letzte" } else { "" }
+        ));
+        for el in &seite.elemente {
+            match el {
+                Element::Linie {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    staerke_mm,
+                } => {
+                    let breite = (x2 - x1).abs().max(*staerke_mm);
+                    let hoehe = (y2 - y1).abs().max(*staerke_mm);
+                    out.push_str(&format!(
+                        "<div class=\"li\" style=\"left:{:.2}mm;top:{:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm\"></div>",
+                        x1.min(*x2),
+                        y1.min(*y2)
+                    ));
+                }
+                Element::Flaeche {
+                    x,
+                    y,
+                    breite,
+                    hoehe,
+                    grau,
+                } => out.push_str(&format!(
+                    "<div class=\"fl\" style=\"left:{x:.2}mm;top:{y:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm;background:rgb({grau},{grau},{grau})\"></div>"
+                )),
+                Element::Rahmen {
+                    x,
+                    y,
+                    breite,
+                    hoehe,
+                    staerke_mm,
+                } => out.push_str(&format!(
+                    "<div class=\"ra\" style=\"left:{x:.2}mm;top:{y:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm;border-width:{staerke_mm:.2}mm\"></div>"
+                )),
+                Element::Text(t) => {
+                    let mut klassen = String::from("t");
+                    if t.kuerzen {
+                        klassen.push_str(" k");
+                    }
+                    match t.ausrichtung {
+                        Ausrichtung::Mitte => klassen.push_str(" mitte"),
+                        Ausrichtung::Rechts => klassen.push_str(" rechts"),
+                        Ausrichtung::Links => {}
+                    }
+                    if t.fett {
+                        klassen.push_str(" fett");
+                    }
+                    out.push_str(&format!(
+                        "<div class=\"{klassen}\" style=\"left:{:.2}mm;top:{:.2}mm;width:{:.2}mm;height:{:.2}mm;font-size:{:.2}pt\"><span>{}</span></div>",
+                        t.x,
+                        t.y,
+                        t.breite,
+                        t.hoehe,
+                        t.groesse_pt,
+                        e(&t.text)
+                    ));
+                }
+                Element::Logo {
+                    x,
+                    y,
+                    breite,
+                    hoehe,
+                } => {
+                    if !doc.logo_uri.is_empty() {
+                        out.push_str(&format!(
+                            "<img class=\"logo\" alt=\"\" src=\"{}\" style=\"left:{x:.2}mm;top:{y:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm\">",
+                            e(&doc.logo_uri)
+                        ));
+                    }
+                }
+            }
+        }
+        out.push_str("</section>\n");
+    }
+
+    out.push_str("</body></html>");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2097,279 +2372,4 @@ mod tests {
         let grid = sheet_grid(&tl(vec![satz(0, 0, "AABBA")]), &[nur], false);
         assert_eq!(grid.protokoll[0].behandlung, Behandlung::Offen);
     }
-}
-
-// ─────────────────────────── Renderer ─────────────────────────────────
-
-/// Eine Spielerzeile in der Teamspalte links.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SpielerZeile {
-    pub name: String,
-    /// Verein oder Nation — nur wenn turnierweit zugeschaltet.
-    pub zusatz: String,
-}
-
-/// Alles, was ein Zettel braucht. Der Join der Quellen ist zum Zeitpunkt
-/// der Erzeugung schon passiert; der Renderer rechnet nichts mehr.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SheetDoc {
-    pub turnier: String,
-    pub disziplin: String,
-    pub runde: String,
-    pub spielnummer: Option<i64>,
-    pub feld: String,
-    pub halle: String,
-    pub datum: String,
-    pub beginn: String,
-    pub ende: String,
-    pub dauer_min: Option<i64>,
-    pub schiedsrichter: Vec<String>,
-    pub service_richter: Vec<String>,
-    pub team_a: Vec<SpielerZeile>,
-    pub team_b: Vec<SpielerZeile>,
-    pub grid: Grid,
-    /// Gewertete Satzstände (aus BTP), für den Fuß.
-    pub saetze: Vec<(i64, i64)>,
-    pub sieger: String,
-    pub ergebnisart: String,
-    /// Ist ein Turnierlogo hinterlegt? Der Kopf hält den Platz dafür frei;
-    /// ohne Logo bleibt er leer, die Kopfhöhe ändert sich nicht (ADR 0043).
-    pub logo_vorhanden: bool,
-    /// Das Logo als `data:`-URI — nur der HTML-Treiber nutzt es.
-    pub logo_uri: String,
-}
-
-/// Art im Klartext für die Protokollzeile.
-pub(crate) fn art_klartext(art: EventKind) -> &'static str {
-    match art {
-        EventKind::ServeStart => "Aufschlagfolge",
-        EventKind::CardYellow => "Verwarnung (gelb)",
-        EventKind::CardRed => "Fehler (rot)",
-        EventKind::CardBlack => "Disqualifikation (schwarz)",
-        EventKind::InjuryStart => "Behandlung Beginn",
-        EventKind::InjuryEnd => "Behandlung Ende",
-        EventKind::Suspension => "Unterbrechung",
-        EventKind::Overrule => "Überstimmung",
-        EventKind::RefereeCall => "Oberschiedsrichter gerufen",
-        EventKind::Retired => "Aufgabe",
-        EventKind::Disqualified => "Disqualifikation",
-        EventKind::Retract => "Rücknahme",
-        EventKind::TeamsCorrected => "Mannschaften berichtigt",
-    }
-}
-
-pub(crate) fn phase_klartext(phase: Phase) -> &'static str {
-    match phase {
-        Phase::Play => "",
-        Phase::BreakEleven => " (Intervall)",
-        Phase::BreakGame => " (Satzpause)",
-        Phase::BreakInjury => " (Behandlungspause)",
-        Phase::PreMatch => " (vor dem Spiel)",
-        Phase::PostMatch => " (nach dem Spiel)",
-    }
-}
-
-/// Uhrzeit `HH:MM` aus einem Zeitstempel.
-///
-/// Ein unplausibler Wert wird zu „—" statt zu Unsinn: `ts_ms` ist auf dem
-/// Draht bewusst ungedeckelt (ein zu enger Deckel verwürfe ein legitimes
-/// spätes Ereignis mitten im Turnier), also fängt der Renderer ihn ab.
-pub(crate) fn uhrzeit(ts_ms: u64) -> String {
-    zeitstempel(ts_ms, "%H:%M")
-}
-
-/// Datum `TT.MM.JJJJ` aus einem Zeitstempel — leer, wenn unplausibel.
-fn datum(ts_ms: u64) -> String {
-    match zeitstempel(ts_ms, "%d.%m.%Y") {
-        s if s == "—" => String::new(),
-        s => s,
-    }
-}
-
-fn zeitstempel(ts_ms: u64, muster: &str) -> String {
-    use chrono::TimeZone;
-    let sekunden = (ts_ms / 1000) as i64;
-    match chrono::Local.timestamp_opt(sekunden, 0) {
-        chrono::LocalResult::Single(t) => t.format(muster).to_string(),
-        _ => "—".to_string(),
-    }
-}
-
-/// Höchstzahl Zettel je Dokument, defensiv auch hier — die Route weist
-/// zu viele Kennungen schon vor der Arbeit ab.
-fn deckel(docs: &[SheetDoc]) -> usize {
-    docs.len().min(relay_proto::MAX_SHEETS_PER_DOC)
-}
-
-fn e(s: &str) -> String {
-    relay_proto::html_escape(s)
-}
-
-/// Das hinterlegte Turnierlogo als `data:`-URI — oder `None`.
-///
-/// **Riegel gegen Fremdeingaben:** Der MIME-Typ kommt aus der
-/// Konfiguration (Upload in den Einstellungen) und landet in einem
-/// `src`-Attribut. Erlaubt sind deshalb nur vier bekannte Rasterformate;
-/// alles andere — insbesondere `image/svg+xml`, das Skript tragen kann —
-/// wird abgewiesen, ebenso alles, was nicht dem Base64-Alphabet folgt.
-pub fn logo_data_uri(logo: &crate::config::LogoConfig) -> Option<String> {
-    const ERLAUBT: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-    let mime = logo.mime.trim();
-    if !ERLAUBT.contains(&mime) || logo.data.is_empty() {
-        return None;
-    }
-    let sauber = logo
-        .data
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=');
-    if !sauber {
-        return None;
-    }
-    Some(format!("data:{};base64,{}", mime, logo.data))
-}
-
-/// Ein vollständiges, selbstgenügsames HTML-Dokument (ADR 0039/0042).
-///
-/// **Genau ein Layout, zwei Treiber, null Kopie:** Gerechnet wird das
-/// Blatt in [`super::blatt`]; hier wird die Elementliste nur noch in
-/// absolut positioniertes HTML übersetzt. Der Druck-Treiber (GDI) fährt
-/// dieselbe Liste ab — deshalb kann das Seitenbild zwischen Bildschirm und
-/// Papier nicht auseinanderlaufen.
-///
-/// Inline-CSS mit `@page`, **kein `<script>`**, keine externe URL: So
-/// bleibt das Dokument auch außerhalb des WebViews harmlos.
-///
-/// Jeder Fremdtext (Turnier-, Spieler-, Vereinsname aus BTP) läuft durch
-/// [`relay_proto::html_escape`].
-pub fn render_html(docs: &[SheetDoc]) -> String {
-    use super::blatt::{Ausrichtung, Element, Seite, SEITE_BREITE_MM, SEITE_HOEHE_MM};
-
-    let anzahl = deckel(docs);
-    let mut out = String::with_capacity(32 * 1024);
-    out.push_str(
-        r#"<!doctype html>
-<html lang="de"><head><meta charset="utf-8">
-<title>Schiedsrichterzettel</title>
-<style>
-@page { size: A4 landscape; margin: 0; }
-/* Ohne diese Anweisung lässt der WebView beim Drucken alle
-   Hintergrundfarben weg. Auf dem Blatt entstehen aber genau die
-   Innenlinien des Rasters und die grauen Zeilen als Fläche — der
-   Ausdruck käme mit Text und Außenrahmen, aber ohne Gitter,
-   während die Vorschau vollständig aussieht. */
-* {
-  box-sizing: border-box;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
-}
-html, body { margin: 0; padding: 0; background: #fff; color: #000; }
-body { font-family: "Helvetica Neue", Arial, sans-serif; }
-section.blatt { position: relative; overflow: hidden; page-break-after: always; break-after: page; }
-section.blatt.letzte { page-break-after: auto; break-after: auto; }
-.li { position: absolute; background: #000; }
-.fl { position: absolute; }
-.ra { position: absolute; border-style: solid; border-color: #000; }
-.t { position: absolute; display: flex; align-items: center; overflow: hidden; line-height: 1.05; }
-.t > span { display: block; width: 100%; overflow: hidden; white-space: nowrap; }
-.t.k > span { text-overflow: ellipsis; }
-.t.mitte > span { text-align: center; }
-.t.rechts > span { text-align: right; }
-.t.fett { font-weight: 700; }
-img.logo { position: absolute; object-fit: contain; }
-</style></head><body>
-"#,
-    );
-
-    // Alle Seiten aller Zettel hintereinander — ein Druckauftrag.
-    let mut seiten: Vec<(&SheetDoc, Seite)> = Vec::new();
-    for doc in docs.iter().take(anzahl) {
-        for seite in super::blatt::blatt(doc) {
-            seiten.push((doc, seite));
-        }
-    }
-    let letzte = seiten.len().saturating_sub(1);
-
-    for (i, (doc, seite)) in seiten.iter().enumerate() {
-        out.push_str(&format!(
-            "<section class=\"blatt{}\" style=\"width:{SEITE_BREITE_MM}mm;height:{SEITE_HOEHE_MM}mm\">",
-            if i == letzte { " letzte" } else { "" }
-        ));
-        for el in &seite.elemente {
-            match el {
-                Element::Linie {
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                    staerke_mm,
-                } => {
-                    let breite = (x2 - x1).abs().max(*staerke_mm);
-                    let hoehe = (y2 - y1).abs().max(*staerke_mm);
-                    out.push_str(&format!(
-                        "<div class=\"li\" style=\"left:{:.2}mm;top:{:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm\"></div>",
-                        x1.min(*x2),
-                        y1.min(*y2)
-                    ));
-                }
-                Element::Flaeche {
-                    x,
-                    y,
-                    breite,
-                    hoehe,
-                    grau,
-                } => out.push_str(&format!(
-                    "<div class=\"fl\" style=\"left:{x:.2}mm;top:{y:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm;background:rgb({grau},{grau},{grau})\"></div>"
-                )),
-                Element::Rahmen {
-                    x,
-                    y,
-                    breite,
-                    hoehe,
-                    staerke_mm,
-                } => out.push_str(&format!(
-                    "<div class=\"ra\" style=\"left:{x:.2}mm;top:{y:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm;border-width:{staerke_mm:.2}mm\"></div>"
-                )),
-                Element::Text(t) => {
-                    let mut klassen = String::from("t");
-                    if t.kuerzen {
-                        klassen.push_str(" k");
-                    }
-                    match t.ausrichtung {
-                        Ausrichtung::Mitte => klassen.push_str(" mitte"),
-                        Ausrichtung::Rechts => klassen.push_str(" rechts"),
-                        Ausrichtung::Links => {}
-                    }
-                    if t.fett {
-                        klassen.push_str(" fett");
-                    }
-                    out.push_str(&format!(
-                        "<div class=\"{klassen}\" style=\"left:{:.2}mm;top:{:.2}mm;width:{:.2}mm;height:{:.2}mm;font-size:{:.2}pt\"><span>{}</span></div>",
-                        t.x,
-                        t.y,
-                        t.breite,
-                        t.hoehe,
-                        t.groesse_pt,
-                        e(&t.text)
-                    ));
-                }
-                Element::Logo {
-                    x,
-                    y,
-                    breite,
-                    hoehe,
-                } => {
-                    if !doc.logo_uri.is_empty() {
-                        out.push_str(&format!(
-                            "<img class=\"logo\" alt=\"\" src=\"{}\" style=\"left:{x:.2}mm;top:{y:.2}mm;width:{breite:.2}mm;height:{hoehe:.2}mm\">",
-                            e(&doc.logo_uri)
-                        ));
-                    }
-                }
-            }
-        }
-        out.push_str("</section>\n");
-    }
-
-    out.push_str("</body></html>");
-    out
 }
