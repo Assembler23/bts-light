@@ -86,6 +86,24 @@ Desktop am Turnier-PC.
 - Das Relay hält höchstens 64 Aufträge je Namespace, jeder höchstens 4 KiB.
 - Die K.-o.-Runde („Viertelfinale") fehlt in Feld-Aufrufen der fernen Halle,
   wie schon bei ihren Erst-Ansagen: Der `MatchBrief` trägt keine Runde.
+- **Zuhörer-Meldung hinkt nach:** Fällt der Slave aus, gilt er am Master noch
+  bis zu etwa 50 s als Ansage-Gerät (Relay 12 s „online", Abfrage alle 10 s,
+  Frist 30 s). In dieser Zeit fehlt die Warnung im TL-Web. „Ansagen an" heißt
+  außerdem nur: eingeschaltet — ob der Lautsprecher wirklich klingt, weiß
+  der Slave nicht.
+- **Uhrsprung am Turnier-PC:** Die Laufnummern hängen an seiner Uhr. Springt
+  sie nach einem Neustart um Minuten zurück, schweigt ein durchlaufender
+  Slave, bis die neuen Nummern seinen Stand überholt haben. Abhilfe: den
+  Slave neu starten.
+
+## Nachtrag aus dem Review (27.12.2026)
+
+- Zwei Abrufe mit demselben Cursor (langsame Leitung) hätten einen Auftrag
+  doppelt sprechen lassen. Jetzt gilt nur, was über dem bisherigen Cursor
+  liegt, und es ist höchstens ein Abruf zur Zeit unterwegs.
+- Das Relay filterte Felder und gerufene Spiele exakt nach dem Hallennamen,
+  die Aufträge aber ohne Groß-/Kleinschreibung (`halle_passt`). Jetzt gilt
+  überall `halle_passt`.
 
 ## Deploy-Reihenfolge
 

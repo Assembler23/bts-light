@@ -50,6 +50,16 @@ console.log("=== Warten auf das gerufene Spiel ===");
   pruefe("aufgelöster Auftrag kommt nicht wieder", ids(aufnehmen(b, [], "A", true, 20_000)) === "[]");
 }
 
+console.log("=== Überlappende Antworten ===");
+{
+  const b = neuesBuch();
+  aufnehmen(b, [], "A", true, 0);
+  // Zwei Abrufe mit demselben Cursor, beide Antworten tragen Auftrag 12.
+  pruefe("erste Antwort spricht", ids(aufnehmen(b, [j(12)], "A", true, 1)) === "[12]");
+  pruefe("zweite, verspätete Antwort nicht noch einmal", ids(aufnehmen(b, [j(12)], "A", true, 2)) === "[]");
+  pruefe("ältere Antwort mit Neuem und Altem: nur das Neue", ids(aufnehmen(b, [j(12), j(13)], "A", true, 3)) === "[13]");
+}
+
 console.log("=== Grenze ===");
 {
   const b = neuesBuch();

@@ -95,7 +95,12 @@ export function CloudAnnounceSlave({
 
   useEffect(() => {
     let alive = true;
+    let unterwegs = false;
     const tick = () => {
+      // Höchstens ein Abruf zur Zeit: Auf langsamer Leitung (Frist 8 s, Takt
+      // 3 s) stapelten sich sonst Abrufe mit demselben Cursor.
+      if (unterwegs) return;
+      unterwegs = true;
       const anBeimAbruf = cfgRef.current.enabled;
       cloudAnnounceState(lastFreetextId.current, auftraege.current.letzteId, anBeimAbruf)
         .then(async (state) => {
@@ -202,7 +207,10 @@ export function CloudAnnounceSlave({
           }
           await auftraegeSprechen(state, azure);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          unterwegs = false;
+        });
     };
     /**
      * Ansage-Aufträge der Turnierleitung sprechen (Spec `ansage-ferne-halle`)

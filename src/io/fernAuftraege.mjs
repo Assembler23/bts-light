@@ -30,6 +30,11 @@ export function neuesBuch() {
  * @param jetzt  Uhrzeit in ms.
  */
 export function aufnehmen(buch, jobs, halle, an, jetzt) {
+  // Nur was über dem bisherigen Cursor liegt, ist neu. Eine verspätete oder
+  // überlappende Antwort (langsame Leitung: zwei Abrufe mit demselben
+  // Cursor unterwegs) brächte sonst denselben Auftrag ein zweites Mal —
+  // die Halle hörte den Aufruf doppelt (Review 27.12.2026).
+  const vorher = buch.letzteId;
   for (const j of jobs) buch.letzteId = Math.max(buch.letzteId, j.id);
   const h = (halle || "").trim();
   if (!an) {
@@ -48,7 +53,7 @@ export function aufnehmen(buch, jobs, halle, an, jetzt) {
   const offen = buch.offen.filter((o) => jetzt - o.seit < WARTEN_MS);
   const bekannt = new Set(offen.map((o) => o.job.id));
   buch.offen = [];
-  const neu = jobs.filter((j) => !bekannt.has(j.id));
+  const neu = jobs.filter((j) => j.id > vorher && !bekannt.has(j.id));
   return [...offen.map((o) => o.job), ...neu];
 }
 

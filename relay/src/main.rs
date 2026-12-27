@@ -2470,8 +2470,12 @@ async fn announce_state(
                 .court_matches
                 .iter()
                 .filter(|(cid, _)| {
+                    // Dieselbe Hallenregel wie bei den Ansage-Aufträgen
+                    // (`halle_passt`): Sonst zählte ein Slave mit „halle 2"
+                    // als Zuhörer, bekäme die Aufträge, fände aber die Felder
+                    // nicht und schwiege (Review 27.12.2026).
                     let h = n.court_hall.get(cid).map(String::as_str).unwrap_or("");
-                    q.hall.is_empty() || h.is_empty() || h == q.hall
+                    relay_proto::halle_passt(h, &q.hall)
                 })
                 .map(|(cid, m)| relay_proto::AnnounceCourt {
                     court_id: *cid,
@@ -2492,7 +2496,7 @@ async fn announce_state(
             let prepared: Vec<relay_proto::PreparedMatch> = n
                 .prepared
                 .iter()
-                .filter(|p| q.hall.is_empty() || p.hall.is_empty() || p.hall == q.hall)
+                .filter(|p| relay_proto::halle_passt(&p.hall, &q.hall))
                 .cloned()
                 .collect();
             // Ansage-Aufträge nur für Slaves, die danach fragen (ab Spec
