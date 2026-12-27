@@ -3305,6 +3305,11 @@ pub enum HostFrame {
         #[serde(default)]
         text: String,
     },
+    /// Ansage-Auftrag der Turnierleitung (Master → Relay → ferne Halle,
+    /// Spec `ansage-ferne-halle`). Der Cloud-Ansage-Slave holt ihn über
+    /// `GET /{ns}/info/announce/state?jobs_since=…` und spricht ihn in seiner
+    /// Halle. Ein Relay ohne diesen Frame verwirft ihn still.
+    AnnounceJob { job: AnsageAuftragWire },
     /// Aufgerufene (in Vorbereitung gerufene) Spiele der fernen Hallen –
     /// Grundlage der Slave-Spielübersicht und des Zweit-/Drittaufrufs am
     /// Slave-PC (Cluster C Stufe 2). Periodisch vom Host gepusht (selten
@@ -3608,6 +3613,74 @@ pub struct FreetextItem {
     pub text: String,
 }
 
+/// Höchstzahl Ansage-Aufträge, die das Relay je Namespace hält (Spec
+/// `ansage-ferne-halle`). Ein Turnier-PC legt höchstens 128 in der Minute ab;
+/// für eine einzelne ferne Halle reicht die Hälfte weit.
+pub const MAX_ANSAGE_AUFTRAEGE: usize = 64;
+/// Höchstgröße eines Ansage-Auftrags auf dem Draht (JSON, Bytes). Ein echter
+/// Auftrag hat unter 500 Bytes; der Deckel schützt das RAM des Relays.
+pub const MAX_ANSAGE_AUFTRAG_LEN: usize = 4096;
+/// Verfall eines Ansage-Auftrags — dieselbe Minute wie am Turnier-PC.
+pub const ANSAGE_AUFTRAG_TTL_MS: u64 = 60_000;
+
+/// Der Meetingpoint-Satz je Ansagesprache („Bitte zum Meetingpoint gehen.").
+/// Nur der Turnier-PC kennt ihn; er reist am Vorbereitungs-Auftrag mit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct MpAnsageWire {
+    #[serde(default)]
+    pub de: String,
+    #[serde(default)]
+    pub en: String,
+}
+
+/// Ein Ansage-Auftrag auf dem Weg in die ferne Halle (Spec
+/// `ansage-ferne-halle`).
+///
+/// Das Relay liest nur Laufnummer, Halle und Alter. Ansageart (`kind`) und
+/// ihre Felder stehen opak in `rumpf` — eine neue Ansageart braucht so keinen
+/// Relay-Deploy, und der Slave überspringt eine, die er nicht kennt.
+///
+/// `alter_ms` statt eines Zeitstempels: Das Relay rechnet den Verfall mit der
+/// **eigenen** Uhr. Eine falsch gehende Uhr am Turnier-PC soll Aufträge weder
+/// sofort verfallen noch wieder aufleben lassen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnsageAuftragWire {
+    pub id: u64,
+    #[serde(default)]
+    pub hall: String,
+    /// Alter beim Absenden (Host → Relay) bzw. beim Ausliefern (Relay →
+    /// Slave), in Millisekunden.
+    #[serde(rename = "alterMs", default)]
+    pub alter_ms: u64,
+    /// Meetingpoint-Satz für Vorbereitungs-Aufträge; `None` sonst oder ohne
+    /// Meetingpoint.
+    #[serde(
+        rename = "meetingpointAnsage",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub meetingpoint_ansage: Option<MpAnsageWire>,
+    /// Ansageart und ihre Felder, unverändert vom Turnier-PC (`kind`,
+    /// `courtId`, `matchId`, `stage`, `side`, …).
+    #[serde(flatten)]
+    pub rumpf: serde_json::Map<String, serde_json::Value>,
+}
+
+impl AnsageAuftragWire {
+    /// Die Ansageart (`kind`), leer wenn sie fehlt.
+    pub fn art(&self) -> &str {
+        self.rumpf
+            .get("kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+    }
+
+    /// Größe auf dem Draht in Bytes (für den Deckel).
+    pub fn groesse(&self) -> usize {
+        serde_json::to_vec(self).map_or(usize::MAX, |b| b.len())
+    }
+}
+
 /// Ein Feld im Ansage-Status (für den Cloud-Ansage-Slave): aktuelles Match
 /// (oder `None`) mit Anzeige-Label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -3688,6 +3761,10 @@ pub struct AnnounceState {
     /// Cluster C Stufe 2). Leer bei altem Relay/Master oder ohne Aufrufe.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prepared: Vec<PreparedMatch>,
+    /// Ansage-Aufträge der Halle mit `id > jobs_since` (Spec
+    /// `ansage-ferne-halle`). Leer bei altem Relay oder ohne `jobs_since`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jobs: Vec<AnsageAuftragWire>,
     /// Vom Master geerbte Azure-TTS-Konfiguration (ADR 0003). `None` bei
     /// altem Relay oder ausgeschaltetem Azure am Master — der Slave nutzt
     /// dann seine lokale Config bzw. die Web-Speech-Standardstimme.
@@ -3723,6 +3800,11 @@ pub struct SlaveInfo {
     pub online: bool,
     #[serde(rename = "lastSeenMs", default)]
     pub last_seen_ms: u64,
+    /// Holt dieser Slave Ansage-Aufträge ab und hat Ansagen eingeschaltet
+    /// (Spec `ansage-ferne-halle`)? Nur dann zählt er am Master als
+    /// Ansage-Gerät seiner Halle. Ältere Slaves melden es nie.
+    #[serde(default)]
+    pub ansage: bool,
 }
 
 // ─── Ansage-Seite im Browser (Spec `ansage-im-browser`) ──────────────────
@@ -8053,5 +8135,79 @@ mod meetingpoint_tests {
         if let Ok(b) = serde_json::from_str::<MatchBrief>(json) {
             assert!(!b.feld_check);
         }
+    }
+}
+
+#[cfg(test)]
+mod ansage_ferne_halle_tests {
+    use super::*;
+
+    fn auftrag_json() -> &'static str {
+        r#"{"id":42,"hall":"Halle 2","alterMs":1500,"kind":"court_call","courtId":7,"matchId":99,"stage":2,"side":"team1"}"#
+    }
+
+    #[test]
+    fn auftrag_reicht_den_rumpf_unveraendert_durch() {
+        let a: AnsageAuftragWire = serde_json::from_str(auftrag_json()).unwrap();
+        assert_eq!(a.id, 42);
+        assert_eq!(a.hall, "Halle 2");
+        assert_eq!(a.alter_ms, 1500);
+        assert_eq!(a.art(), "court_call");
+        // Laufnummer, Halle und Alter gehören nicht in den Rumpf — sonst
+        // stünden sie beim Ausliefern doppelt im JSON.
+        assert!(!a.rumpf.contains_key("id"));
+        assert!(!a.rumpf.contains_key("hall"));
+        assert!(!a.rumpf.contains_key("alterMs"));
+        assert_eq!(a.rumpf.get("courtId").and_then(|v| v.as_i64()), Some(7));
+        let wieder: serde_json::Value = serde_json::to_value(&a).unwrap();
+        let vorher: serde_json::Value = serde_json::from_str(auftrag_json()).unwrap();
+        assert_eq!(wieder, vorher);
+    }
+
+    #[test]
+    fn unbekannte_ansageart_bleibt_lesbar() {
+        // Ein neuerer Turnier-PC darf eine Art schicken, die das Relay nicht
+        // kennt — es muss sie trotzdem tragen können.
+        let a: AnsageAuftragWire =
+            serde_json::from_str(r#"{"id":1,"kind":"ganz_neu","irgendwas":[1,2,3]}"#).unwrap();
+        assert_eq!(a.art(), "ganz_neu");
+        assert_eq!(a.hall, "");
+        assert_eq!(a.alter_ms, 0);
+        assert!(a.meetingpoint_ansage.is_none());
+    }
+
+    #[test]
+    fn meetingpoint_satz_reist_mit() {
+        let a: AnsageAuftragWire = serde_json::from_str(
+            r#"{"id":3,"hall":"A","kind":"meetingpoint_call","matchId":5,"meetingpointAnsage":{"de":"Bitte zum MP.","en":"Please go."}}"#,
+        )
+        .unwrap();
+        let mp = a.meetingpoint_ansage.clone().unwrap();
+        assert_eq!(mp.de, "Bitte zum MP.");
+        assert!(!a.rumpf.contains_key("meetingpointAnsage"));
+        assert!(a.groesse() < MAX_ANSAGE_AUFTRAG_LEN);
+    }
+
+    #[test]
+    fn host_frame_announce_job_roundtrip() {
+        let a: AnsageAuftragWire = serde_json::from_str(auftrag_json()).unwrap();
+        let f = HostFrame::AnnounceJob { job: a.clone() };
+        let s = serde_json::to_string(&f).unwrap();
+        assert!(s.contains(r#""type":"announce_job""#), "{s}");
+        let zurueck: HostFrame = serde_json::from_str(&s).unwrap();
+        assert_eq!(zurueck, HostFrame::AnnounceJob { job: a });
+    }
+
+    #[test]
+    fn alter_slave_und_altes_relay_bleiben_kompatibel() {
+        // Altes Relay: keine `jobs`; alter Slave: kein `ansage`.
+        let st: AnnounceState = serde_json::from_str(r#"{"courts":[],"freetext":[]}"#).unwrap();
+        assert!(st.jobs.is_empty());
+        let s: SlaveInfo =
+            serde_json::from_str(r#"{"id":"x","hall":"B","online":true,"lastSeenMs":1}"#).unwrap();
+        assert!(!s.ansage);
+        // Leere Liste geht nicht auf den Draht (alte Slaves sehen nichts Neues).
+        let leer = serde_json::to_string(&AnnounceState::default()).unwrap();
+        assert!(!leer.contains("jobs"), "{leer}");
     }
 }

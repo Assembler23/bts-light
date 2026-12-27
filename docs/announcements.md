@@ -42,7 +42,9 @@ des Namens; siehe [zaehltafelbediener.md](zaehltafelbediener.md).
   mit [`src/io/announceBaseline.mjs`](../src/io/announceBaseline.mjs).
   Der Slave holt die Aufträge des Masters **ohne** `?auto=1` ab und bekommt
   `court_assigned` deshalb nicht — sonst hörte seine Halle jeden Aufruf
-  doppelt. Der Cloud-Ansage-Slave (`CloudAnnounceSlave`) ist unberührt.
+  doppelt. Der Cloud-Ansage-Slave (`CloudAnnounceSlave`) erkennt neue
+  Belegungen ebenfalls selbst; die übrigen Aufträge bekommt er seit v0.9.492
+  über das Relay (siehe „Aufträge in der fernen Halle").
 - **Regeln (Kern und Slave gleich):** Der **erste brauchbare Stand ist
   Bestandsaufnahme** — bereits laufende Spiele werden nicht nachträglich
   angesagt. Danach löst jede neue `match_id` auf einem Feld genau eine
@@ -290,8 +292,9 @@ Widerspruch). Der Wortlaut liegt in
 CI geprüft — beide Synthese-Pfade (Web Speech und Azure-SSML) nutzen
 dieselben Bausteine.
 
-Wie jede TL-Web-Ansage erklingt sie **nur in der Halle des Felds** und
-**nicht** in einer per Relay angebundenen fernen Halle (siehe „Cloud" oben).
+Wie jede TL-Web-Ansage erklingt sie **nur in der Halle des Felds** — seit
+v0.9.492 auch in einer per Relay angebundenen fernen Halle (siehe
+„Aufträge in der fernen Halle" unten).
 ### Nachruf an die Zähltafelbedienung (seit v0.9.232)
 
 Kommt die zugewiesene Bedienung nicht ans Feld, ruft die Turnierleitung sie
@@ -366,13 +369,40 @@ unverändert beide Parteien — `None` ist hier die neutralere, nicht die
 weitreichendere Variante (Begründung: [cloud-relay.md](cloud-relay.md),
 Abschnitt „Erneute Aufrufe — je Partei").
 
-### Grenzen (Stand Schritt 9)
+### Aufträge in der fernen Halle (seit v0.9.492)
 
-- **Cloud-Ansage-Slaves bekommen noch keine Aufträge.** Der Relay-Zustand
-  (`cloud_announce_state`) trägt sie bis heute nicht; der Weg dorthin
-  entsteht mit der Cloud-Anbindung der Turnierleitungs-Seite. Bis dahin
-  bleibt eine per Relay angebundene ferne Halle stumm — sichtbar, weil sich
-  dort kein Ansage-Gerät meldet und die Seite das meldet.
+Ein **Cloud-Ansage-Slave** spricht die Aufträge seiner Halle jetzt auch
+(Spec [ansage-ferne-halle](features/ansage-ferne-halle.md)). Damit erklingen
+in einer Halle ohne Netz zum Turnier-PC alle Knöpfe der Turnierleitung:
+Feld erneut aufrufen, „Bitte mit dem Spielen beginnen", Bedienung nachrufen,
+SR/AR ansagen, Vorbereitungs-Aufruf und -Nachruf, die Aufrufe der
+Meetingpoint-Automatik und der Nachruf an Fehlende. Ausgelöst werden sie
+wie bisher im TL-Web (auch von einem Gerät in der fernen Halle) oder am
+Turnier-PC.
+
+- **Weg:** Der Turnier-PC schickt jeden Auftrag über das Relay
+  (`HostFrame::AnnounceJob`, Details in [cloud-relay.md](cloud-relay.md)).
+  Der Slave holt ihn mit seinem gewohnten 3-s-Abruf ab, nur für seine Halle.
+- **Gleicher Wortlaut:** Gesprochen wird mit derselben Übersetzung wie am
+  Turnier-PC (`jobZuAnsage`). Die Namen löst der Slave gegen den Stand auf,
+  den er vom Relay ohnehin bekommt (Felder und gerufene Spiele). Steht dort
+  inzwischen ein anderes Spiel, schweigt er. Den Meetingpoint-Satz bringt
+  der Auftrag mit.
+- **Ohne Doppel:** Die Erst-Ansage einer neuen Feldbelegung erkennt der
+  Slave weiter selbst; sie geht nicht als Auftrag hinaus.
+- **Bestandsaufnahme** beim Start, nach dem Einschalten der Ansagen und nach
+  einem Wechsel der Ansage-Halle: Aufrufe der letzten Minute werden nicht
+  nachgesprochen (`src/io/fernAuftraege.mjs`).
+- **Ehrliche Rückmeldung:** Ein Slave mit eingeschalteten Ansagen meldet das
+  beim Abruf. Der Turnier-PC fragt die Slave-Liste alle 10 s ab und wertet
+  ihn als Ansage-Gerät seiner Halle. Die Warnung „In Halle X ist kein
+  Ansage-Gerät verbunden" erscheint also nur noch, wenn dort wirklich
+  niemand spricht.
+- **Version:** Slave und Turnier-PC brauchen beide v0.9.492. Ein älterer
+  Slave bleibt für Aufträge stumm und zählt deshalb auch nicht als
+  Ansage-Gerät.
+
+### Grenzen
 - **Ein Ansage-Gerät ohne eingestellte Halle hört alles.** In einem
   Mehr-Hallen-Turnier spricht es damit auch Aufrufe fremder Hallen. Das ist
   dieselbe Regel wie beim Freitext und bewusst nicht geändert; die Abhilfe

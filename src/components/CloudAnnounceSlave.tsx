@@ -5,11 +5,62 @@ import { dienstName } from "../io/sprachdienst.mjs";
 import {
   playAnnouncement,
   playFreeText,
+  playPrepared,
   resolveAnnouncementLanguage,
 } from "../io/announcer";
+import { jobZuAnsage, type AnsageQuelle } from "../io/announceJobs";
+import { aufnehmen, neuesBuch, offenLassen } from "../io/fernAuftraege.mjs";
 import { setInheritedAzureVoice } from "../state/azureStatus";
 import { setPreparedGames } from "../state/preparedGames";
-import type { AnnounceConfig, AzureTtsConfig, Discipline } from "../types";
+import type {
+  AnnounceConfig,
+  AzureTtsConfig,
+  CloudAnnounce,
+  CloudAnnounceJob,
+  Discipline,
+} from "../types";
+
+/**
+ * Die Quelle für Ansage-Aufträge am Cloud-Slave (Spec `ansage-ferne-halle`):
+ * Felder und gerufene Spiele aus dem Relay-Stand dieses Abrufs, der
+ * Meetingpoint-Satz aus dem Auftrag selbst — der Slave hat kein BTP.
+ */
+function fernQuelle(state: CloudAnnounce, job: CloudAnnounceJob): AnsageQuelle {
+  return {
+    feld: async (courtId) => {
+      const c = state.courts.find((x) => x.court_id === courtId);
+      if (!c) return null;
+      return {
+        court: c.court,
+        match_id: c.match_id,
+        discipline: (c.discipline || "unknown") as Discipline,
+        class_label: c.class_label,
+        team1: c.team1,
+        team2: c.team2,
+        team1_nationalities: c.team1_nationalities,
+        team2_nationalities: c.team2_nationalities,
+        // Die Runde reist nicht im Relay-Stand mit (siehe Spec, Grenzen).
+        round_name: "",
+        scorekeeper: c.scorekeeper,
+        sr: c.sr,
+        ar: c.ar,
+      };
+    },
+    vorbereitung: async () => ({
+      candidates: state.prepared.map((p) => ({
+        match_id: p.match_id,
+        discipline: p.discipline,
+        class_label: p.class_label,
+        team1: p.team1,
+        team2: p.team2,
+        team1_nationalities: p.team1_nationalities,
+        team2_nationalities: p.team2_nationalities,
+        call: { hall: p.hall },
+      })),
+      meetingpoint_ansage: job.meetingpoint_ansage,
+    }),
+  };
+}
 
 const POLL_MS = 3000;
 
@@ -38,12 +89,16 @@ export function CloudAnnounceSlave({
   const lastMatch = useRef<Map<number, number>>(new Map());
   const lastFreetextId = useRef(0);
   const baseline = useRef(false);
+  // Ansage-Aufträge der Turnierleitung (Spec `ansage-ferne-halle`): Cursor,
+  // Bestandsaufnahme und Warten auf ein noch unbekanntes Spiel.
+  const auftraege = useRef(neuesBuch<CloudAnnounceJob>());
 
   useEffect(() => {
     let alive = true;
     const tick = () => {
-      cloudAnnounceState(lastFreetextId.current)
-        .then((state) => {
+      const anBeimAbruf = cfgRef.current.enabled;
+      cloudAnnounceState(lastFreetextId.current, auftraege.current.letzteId, anBeimAbruf)
+        .then(async (state) => {
           if (!alive) return;
           const cfg = cfgRef.current;
           // Vererbungs-Status für die Ansage-Einstellungen publizieren
@@ -67,17 +122,21 @@ export function CloudAnnounceSlave({
             );
           }
           // Erste Runde nur als Baseline: aktuellen Stand merken, nichts ansagen.
-          if (!baseline.current) {
+          if (!baseline.current || !cfg.enabled) {
+            // Erste Runde bzw. Ansagen aus: Stand nachführen, damit nach dem
+            // Start/Aktivieren nicht alle laufenden Spiele nachträglich
+            // angesagt werden. Die Aufträge nehmen dieselbe Bestandsaufnahme
+            // vor (bzw. werden bei „aus" nur überlesen).
             for (const c of state.courts)
               lastMatch.current.set(c.court_id, c.match_id);
             baseline.current = true;
-            return;
-          }
-          if (!cfg.enabled) {
-            // Trotzdem den Stand nachführen, damit nach dem Aktivieren nicht
-            // alle laufenden Spiele nachträglich angesagt werden.
-            for (const c of state.courts)
-              lastMatch.current.set(c.court_id, c.match_id);
+            aufnehmen(
+              auftraege.current,
+              state.jobs ?? [],
+              cfg.announce_hall,
+              cfg.enabled,
+              Date.now(),
+            );
             return;
           }
           const lang = cfg.language_mode === "en" ? "en" : "de";
@@ -141,9 +200,43 @@ export function CloudAnnounceSlave({
               azure,
             });
           }
+          await auftraegeSprechen(state, azure);
         })
         .catch(() => {});
     };
+    /**
+     * Ansage-Aufträge der Turnierleitung sprechen (Spec `ansage-ferne-halle`)
+     * — mit derselben Übersetzung wie am Turnier-PC (`jobZuAnsage`), nur
+     * gegen den Relay-Stand aufgelöst. Ein Auftrag, dessen Spiel hier noch
+     * nicht bekannt ist, wartet kurz auf den nächsten Abruf.
+     */
+    const auftraegeSprechen = async (
+      state: CloudAnnounce,
+      azure: ReturnType<typeof azureOption>,
+    ) => {
+      const cfg = cfgRef.current;
+      const buch = auftraege.current;
+      const jetzt = Date.now();
+      const zuSprechen = aufnehmen(
+        buch,
+        state.jobs ?? [],
+        cfg.announce_hall,
+        cfg.enabled,
+        jetzt,
+      );
+      for (const job of zuSprechen) {
+        if (!alive) return;
+        const r = await jobZuAnsage(job, cfg, { geerbt: azure }, fernQuelle(state, job)).catch(
+          () => null,
+        );
+        if (!r) {
+          offenLassen(buch, job, jetzt);
+          continue;
+        }
+        void playPrepared(r.ansage, azure);
+      }
+    };
+
     tick();
     const id = window.setInterval(tick, POLL_MS);
     return () => {

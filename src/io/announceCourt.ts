@@ -19,11 +19,43 @@ import { azureOption } from "./azureAnnounce";
 import { anSeitenGeben } from "./ansageTeilen";
 import type { AnnounceConfig, AzureTtsConfig, CourtOverview } from "../types";
 
+/**
+ * Woher die Cloud-Stimme einer Ansage kommt: aus der eigenen Config oder —
+ * am Cloud-Ansage-Slave — fertig vom Master geerbt (ADR 0003). Der Slave
+ * kennt den Schlüssel nicht; er reicht die geerbte Option durch.
+ */
+export type AzureWahl = AzureTtsConfig | { geerbt: AnnounceOptions["azure"] };
+
+/** Die Cloud-Stimmen-Option aus einer [`AzureWahl`]. */
+export function azureAusWahl(w: AzureWahl | undefined): AnnounceOptions["azure"] {
+  return w && "geerbt" in w ? w.geerbt : azureOption(w);
+}
+
+/**
+ * Was eine Feld-Ansage vom Feld wissen muss. Schmaler als `CourtOverview`,
+ * damit auch der Cloud-Slave (der nur den Relay-Stand hat) dieselben
+ * Ansagen bauen kann (Spec `ansage-ferne-halle`).
+ */
+export type AnsageFeld = Pick<
+  CourtOverview,
+  | "court"
+  | "discipline"
+  | "class_label"
+  | "team1"
+  | "team2"
+  | "team1_nationalities"
+  | "team2_nationalities"
+  | "round_name"
+  | "scorekeeper"
+  | "sr"
+  | "ar"
+>;
+
 /** Die Abspiel-Optionen aus den Ansage-Einstellungen für eine Sprache. */
 export function ansageOptionen(
   announce: AnnounceConfig,
   lang: "de" | "en",
-  azureTts?: AzureTtsConfig,
+  azureTts?: AzureWahl,
 ): AnnounceOptions {
   return {
     rate: announce.rate,
@@ -31,7 +63,7 @@ export function ansageOptionen(
     gong: announce.gong,
     nameOverrides: announce.name_overrides,
     nameOverridesEnabled: announce.name_overrides_enabled,
-    azure: azureOption(azureTts),
+    azure: azureAusWahl(azureTts),
   };
 }
 
@@ -76,9 +108,9 @@ export function announceCourt(
 
 /** Builder zu [`announceCourt`]. */
 export function courtAnsage(
-  court: CourtOverview,
+  court: AnsageFeld,
   announce: AnnounceConfig,
-  azureTts?: AzureTtsConfig,
+  azureTts?: AzureWahl,
   callStage: 1 | 2 | 3 = 1,
   side: "both" | "team1" | "team2" = "both",
 ): PreparedAnnouncement {
@@ -138,9 +170,9 @@ export function announceOfficials(
 
 /** Builder zu [`announceOfficials`]; `null` ohne Besetzung. */
 export function officialsAnsage(
-  court: CourtOverview,
+  court: AnsageFeld,
   announce: AnnounceConfig,
-  azureTts?: AzureTtsConfig,
+  azureTts?: AzureWahl,
 ): PreparedAnnouncement | null {
   if (court.sr.length === 0 && court.ar.length === 0) return null;
   const lang = resolveAnnouncementLanguage(
@@ -184,9 +216,9 @@ export function announceStartPlay(
 
 /** Builder zu [`announceStartPlay`]. */
 export function startPlayAnsage(
-  court: CourtOverview,
+  court: AnsageFeld,
   announce: AnnounceConfig,
-  azureTts?: AzureTtsConfig,
+  azureTts?: AzureWahl,
 ): PreparedAnnouncement {
   const lang = resolveAnnouncementLanguage(
     [...court.team1_nationalities, ...court.team2_nationalities],
@@ -231,11 +263,11 @@ export function announceScorekeeper(
 
 /** Builder zu [`announceScorekeeper`]; `null` ohne Namen. */
 export function scorekeeperAnsage(
-  court: CourtOverview,
+  court: AnsageFeld,
   names: string[],
   stage: 1 | 2 | 3,
   announce: AnnounceConfig,
-  azureTts?: AzureTtsConfig,
+  azureTts?: AzureWahl,
 ): PreparedAnnouncement | null {
   // KEIN Schalter-Guard hier — das ist der ausdrückliche Knopf „Bedienung
   // nachrufen" aus der Spielübersicht bzw. TL-Web (ADR 0040: die

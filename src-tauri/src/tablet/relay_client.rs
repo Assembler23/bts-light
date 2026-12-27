@@ -55,6 +55,10 @@ const MONITOR_TICK: Duration = Duration::from_secs(30);
 /// Abstand des Geräte-Steuerungs-Abgleichs (Feld-Zuweisungen, Fernbefehle,
 /// Geräteliste) – kurz, damit Befehle zügig am Monitor ankommen.
 const CONTROL_TICK: Duration = Duration::from_secs(3);
+/// Takt, in dem der Master beim Relay nachfragt, welche Cloud-Ansage-Slaves
+/// Aufträge sprechen (Spec `ansage-ferne-halle`). Deutlich unter der
+/// Zuhörer-Frist (30 s), damit ein einzelner Ausfall nichts umwirft.
+const FERNE_ANSAGE_TAKT: Duration = Duration::from_secs(10);
 
 /// Read-Idle-Schwelle (Hebel D / ADR 0020, Option A): Bleibt jedes
 /// Lebenszeichen des Relays (Frame **oder** Relay-Ping) länger aus, gilt die
@@ -536,6 +540,14 @@ where
     // Zuletzt an den Relay gepushte Freitext-ID (B1a: Cloud-Ansage der fernen
     // Halle). Nur neue Items (id > last) werden geschickt.
     let mut last_freetext: u64 = 0;
+    // Zuletzt an den Relay gepushter Ansage-Auftrag (Spec
+    // `ansage-ferne-halle`). Beginnt je Verbindung bei 0: Nach einem
+    // Reconnect gehen die Aufträge der letzten Minute noch einmal hinaus,
+    // das Relay entdoppelt nach Laufnummer.
+    let mut last_announce_job: u64 = 0;
+    // Abfrage der Cloud-Ansage-Slaves: höchstens eine zur Zeit.
+    let ferne_ansage_laeuft = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut ferne_ansage_zuletzt: Option<tokio::time::Instant> = None;
     // Turnierleitungs-Zugänge und -Zustand. Beide beginnen bei „noch nichts
     // gesendet", damit der Relay nach einem Reconnect sofort wieder weiß, wer
     // zugelassen ist und was anzuzeigen wäre — er vergisst beides, sobald die
@@ -676,6 +688,7 @@ where
                     }
                 }
                 push_freetext(ctx, &tx, &mut last_freetext);
+                push_announce_jobs(ctx, &tx, &mut last_announce_job, &mut prepared_fp);
                 // Zugänge zuerst: Der Zustand nützt nichts, solange der Relay
                 // niemanden kennt, dem er ihn zeigen dürfte.
                 push_tl_auth(ctx, &tx, &mut tl_auth_fp);
@@ -693,6 +706,11 @@ where
             }
             _ = control_ticker.tick() => {
                 steuerung_anstossen(ctx, install_id, &control_fp, dienste);
+                let jetzt = tokio::time::Instant::now();
+                if ferne_ansage_zuletzt.is_none_or(|z| jetzt.duration_since(z) >= FERNE_ANSAGE_TAKT) {
+                    ferne_ansage_zuletzt = Some(jetzt);
+                    ferne_ansage_anstossen(ctx, install_id, &ferne_ansage_laeuft, dienste);
+                }
             }
             nudge = nudge_rx.recv() => {
                 // Feld hat sich geändert (Punkt, Zustand, Match): Stand
@@ -1432,6 +1450,8 @@ pub async fn fetch_announce_state(
     hall: &str,
     since: u64,
     slave: &str,
+    jobs_since: Option<u64>,
+    ansage: bool,
 ) -> Option<AnnounceState> {
     // Kopplungs-Code (= install_id-UUID) hart validieren: nur Hex+Bindestrich,
     // plausible Länge. Schützt den URL-Pfad vor Fremdzeichen und erspart sinnlose
@@ -1452,6 +1472,14 @@ pub async fn fetch_announce_state(
     if !slave.is_empty() {
         url.query_pairs_mut().append_pair("slave", slave);
     }
+    // Ansage-Aufträge (Spec `ansage-ferne-halle`): mit Cursor anfordern und
+    // melden, ob hier gesprochen wird — sonst zählt der Slave am Master
+    // nicht als Ansage-Gerät.
+    if let Some(since) = jobs_since {
+        url.query_pairs_mut()
+            .append_pair("jobs_since", &since.to_string())
+            .append_pair("ansage", if ansage { "1" } else { "0" });
+    }
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(8))
         .build()
@@ -1466,13 +1494,19 @@ pub async fn fetch_announce_state(
 /// Master: bekannte Cloud-Ansage-Slaves des eigenen Namespaces abfragen (für die
 /// „ferne Halle online?"-Anzeige). Leere Liste bei Netz-/Parse-Fehler.
 pub async fn fetch_slaves(namespace: &str) -> Vec<relay_proto::SlaveInfo> {
+    fetch_slaves_opt(namespace).await.unwrap_or_default()
+}
+
+/// Wie [`fetch_slaves`], unterscheidet aber „keine Slaves" (`Some(leer)`)
+/// von „Relay nicht erreicht" (`None`).
+async fn fetch_slaves_opt(namespace: &str) -> Option<Vec<relay_proto::SlaveInfo>> {
     if namespace.len() < 8
         || namespace.len() > 64
         || !namespace
             .bytes()
             .all(|b| b.is_ascii_hexdigit() || b == b'-')
     {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let url = format!("{}/{namespace}/slaves", relay_http());
     let fetch = async {
@@ -1486,7 +1520,7 @@ pub async fn fetch_slaves(namespace: &str) -> Vec<relay_proto::SlaveInfo> {
         }
         resp.json::<Vec<relay_proto::SlaveInfo>>().await.ok()
     };
-    fetch.await.unwrap_or_default()
+    fetch.await
 }
 
 /// Master: kurzlebigen 8-stelligen Telefon-Kopplungscode beim Relay
@@ -1603,6 +1637,110 @@ fn push_freetext(ctx: &ServerCtx, tx: &mpsc::UnboundedSender<WsMessage>, last_fr
             text: item.text,
         }));
     }
+}
+
+/// Ansagearten, die sich auf ein gerufenes Spiel beziehen. Der Slave löst sie
+/// gegen die Liste der gerufenen Spiele auf — die muss deshalb beim Relay
+/// sein, bevor der Auftrag eintrifft, und sie braucht den Meetingpoint-Satz.
+fn ist_vorbereitungs_auftrag(kind: &crate::tablet::state::AnnounceJobKind) -> bool {
+    use crate::tablet::state::AnnounceJobKind as K;
+    matches!(
+        kind,
+        K::PrepCall { .. } | K::MeetingpointCall { .. } | K::MeetingpointMissing { .. }
+    )
+}
+
+/// Ein Ansage-Auftrag in der Form für den Draht (Spec `ansage-ferne-halle`):
+/// Laufnummer, Halle und **Alter** außen, Ansageart samt Feldern opak im
+/// Rumpf. `None`, wenn der Auftrag sich nicht als Objekt schreiben lässt
+/// (kann nicht vorkommen, wird aber nicht mit einem Panic bezahlt).
+pub(crate) fn auftrag_wire(
+    job: &crate::tablet::state::AnnounceJob,
+    now_ms: u64,
+    meetingpoint: Option<&crate::config::MpAnsageZusatz>,
+) -> Option<relay_proto::AnsageAuftragWire> {
+    let serde_json::Value::Object(mut rumpf) = serde_json::to_value(job).ok()? else {
+        return None;
+    };
+    for feld in ["id", "hall", "createdAtMs"] {
+        rumpf.remove(feld);
+    }
+    let meetingpoint_ansage = if ist_vorbereitungs_auftrag(&job.kind) {
+        meetingpoint.map(|m| relay_proto::MpAnsageWire {
+            de: m.de.clone(),
+            en: m.en.clone(),
+        })
+    } else {
+        None
+    };
+    Some(relay_proto::AnsageAuftragWire {
+        id: job.id,
+        hall: job.hall.clone(),
+        alter_ms: now_ms.saturating_sub(job.created_at_ms),
+        meetingpoint_ansage,
+        rumpf,
+    })
+}
+
+/// 2-s-Ticker: neue Ansage-Aufträge an den Relay, damit der Cloud-Ansage-Slave
+/// der fernen Halle sie spricht (Spec `ansage-ferne-halle`). Vor einem
+/// Vorbereitungs-Auftrag geht die Liste der gerufenen Spiele mit hinaus
+/// (nur bei Änderung) — sonst kennte der Slave das Spiel noch nicht.
+fn push_announce_jobs(
+    ctx: &ServerCtx,
+    tx: &mpsc::UnboundedSender<WsMessage>,
+    last_job: &mut u64,
+    prepared_fp: &mut Option<String>,
+) {
+    let now = monitor::now_ms();
+    let jobs = ctx.tablet.announce_jobs_fuer_relay(*last_job, now);
+    if jobs.is_empty() {
+        return;
+    }
+    if jobs.iter().any(|j| ist_vorbereitungs_auftrag(&j.kind)) {
+        push_prepared(ctx, tx, prepared_fp);
+    }
+    let meetingpoint = ctx.app_config().meetingpoint.ansage_zusatz();
+    for job in &jobs {
+        *last_job = (*last_job).max(job.id);
+        if let Some(wire) = auftrag_wire(job, now, meetingpoint.as_ref()) {
+            let _ = tx.send(text(&HostFrame::AnnounceJob { job: wire }));
+        }
+    }
+}
+
+/// Fragt beim Relay nach, welche Cloud-Ansage-Slaves gerade Aufträge
+/// sprechen, und meldet ihre Hallen dem Zustand (Spec `ansage-ferne-halle`).
+/// Ein Netzfehler ändert nichts: Die letzte Meldung verfällt dann von selbst.
+fn ferne_ansage_anstossen(
+    ctx: &Arc<ServerCtx>,
+    install_id: &str,
+    laeuft: &Arc<std::sync::atomic::AtomicBool>,
+    dienste: &Dienste,
+) {
+    use std::sync::atomic::Ordering;
+    if laeuft.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let ctx = ctx.clone();
+    let install_id = install_id.to_string();
+    let laeuft = laeuft.clone();
+    dienste.im_hintergrund(async move {
+        if let Some(slaves) = fetch_slaves_opt(&install_id).await {
+            ctx.tablet
+                .ferne_ansage_setzen(ferne_ansage_hallen(&slaves), monitor::now_ms());
+        }
+        laeuft.store(false, Ordering::Release);
+    });
+}
+
+/// Hallen der Slaves, die online sind **und** Aufträge sprechen.
+fn ferne_ansage_hallen(slaves: &[relay_proto::SlaveInfo]) -> Vec<String> {
+    slaves
+        .iter()
+        .filter(|s| s.online && s.ansage)
+        .map(|s| s.hall.clone())
+        .collect()
 }
 
 /// Sendet die vollständige Feld-Liste an den Relay – Grundlage des Feldwechsels
@@ -2045,6 +2183,37 @@ fn text<T: serde::Serialize>(value: &T) -> WsMessage {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn nur_sprechende_slaves_zaehlen_als_ansage_geraet() {
+        let slave = |hall: &str, online: bool, ansage: bool| relay_proto::SlaveInfo {
+            id: hall.into(),
+            hall: hall.into(),
+            online,
+            last_seen_ms: 0,
+            ansage,
+        };
+        let hallen = ferne_ansage_hallen(&[
+            slave("Halle 2", true, true),
+            slave("Halle 3", false, true),
+            slave("Halle 4", true, false),
+        ]);
+        assert_eq!(hallen, vec!["Halle 2".to_string()]);
+    }
+
+    #[test]
+    fn vorbereitungs_auftraege_werden_erkannt() {
+        use crate::tablet::state::AnnounceJobKind as K;
+        assert!(ist_vorbereitungs_auftrag(&K::PrepCall {
+            match_id: 1,
+            side: relay_proto::PrepCallSide::Both,
+            stage: 2
+        }));
+        assert!(!ist_vorbereitungs_auftrag(&K::StartPlay {
+            court_id: 1,
+            match_id: 2
+        }));
+    }
 
     #[test]
     fn spielfolge_ziel_reist_nicht_zum_relay() {
