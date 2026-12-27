@@ -5437,6 +5437,24 @@ mod tests {
     }
 
     #[test]
+    fn regel_halle_umgeht_den_strikten_meetingpoint_nicht() {
+        // Der Schalter ersetzt nur den Aufruf, nicht das Check-in-Gate des
+        // strikten Meetingpoints: Ohne „spielbereit" bleibt das Spiel stehen.
+        let snap = zwei_hallen_ein_match();
+        let mut cfg = cfg_auto(true, 0.0);
+        cfg.discipline_hall_rules = vec![regel_he_in("Halle 2")];
+        cfg.auto_assign.rule_hall_replaces_call = true;
+        cfg.meetingpoint.enabled = true;
+        cfg.meetingpoint.strict_auto_assign = true;
+        assert!(cfg.meetingpoint.strict());
+        let mut engine = SyncEngine::new();
+        let tablet = TabletState::default();
+        tablet.set_snapshot(snap.clone());
+        let (courts, _) = engine.auto_assign(&cfg, &snap, &tablet);
+        assert!(courts.is_empty(), "strikter Meetingpoint bleibt maßgeblich");
+    }
+
+    #[test]
     fn schalter_ohne_regel_aendert_nichts() {
         // Ein Spiel ohne Regel-Halle braucht auch mit Schalter einen Aufruf.
         let snap = zwei_hallen_ein_match();

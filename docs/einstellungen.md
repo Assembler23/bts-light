@@ -477,7 +477,9 @@ Spiel sonst erst, wenn es „in Vorbereitung" für seine Halle gerufen wurde —
 die Regel allein reicht nicht. Spielt jede Disziplin fest in einer Halle, setzt
 du das Häkchen: Dann belegt die Automatik ein Spiel mit Regel direkt in seiner
 Halle, ohne Aufruf. In die andere Halle rutscht es trotzdem nie. Spiele ohne
-Regel brauchen weiterhin einen Aufruf.
+Regel brauchen weiterhin einen Aufruf. Ist am Meetingpoint „Automatische
+Feldvergabe nur für spielbereite Partien" an, muss die Partie dort weiterhin
+bereit gemeldet sein.
 
 ### Startzeit-Prognose
 
