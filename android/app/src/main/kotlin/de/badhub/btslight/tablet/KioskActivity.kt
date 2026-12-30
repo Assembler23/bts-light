@@ -99,6 +99,7 @@ class KioskActivity : AppCompatActivity() {
 
         log.schreibe("Start $geraeteId, Version ${BuildConfig.VERSION_NAME}")
         Kiosk.einrichten(this, log::schreibe)
+        Kiosk.leistenBeobachten(this, ::leisteSpaeterAusblenden)
         sperre = Kiosk.sperren(this, einstellungen.helligkeit, log::schreibe)
         wartekarteHinweis.visibility = if (Kiosk.istBesitzer(this)) View.GONE else View.VISIBLE
         sperrHinweisAnzeigen()
@@ -130,7 +131,20 @@ class KioskActivity : AppCompatActivity() {
 
     private var sperre = Kiosk.Sperre.Fehlgeschlagen
     private var nachheftVersuche = 0
-    private val vollbildErneuern = Runnable { if (hasWindowFocus()) Kiosk.vollbildErneuern(this) }
+
+    /** Nur mit Fokus: Über einem offenen Dialog bestimmt dieser die Leisten. */
+    private val leisteAusblenden = Runnable { if (hasWindowFocus()) Kiosk.leistenAusblenden(this) }
+
+    /**
+     * Kurz warten und zusammenfassen: Fixieren und Dialoge bauen ihre Leisten
+     * verzögert um. Blendet Android sie danach erneut ein, meldet sie sich
+     * wieder — höchstens ein Versuch je Wartezeit.
+     */
+    private fun leisteSpaeterAusblenden() {
+        handler.removeCallbacks(leisteAusblenden)
+        handler.postDelayed(leisteAusblenden, LEISTE_WARTEN_MS)
+    }
+
     private var letzterNachheftMs = 0L
 
     private companion object {
@@ -139,6 +153,8 @@ class KioskActivity : AppCompatActivity() {
         const val NACHHEFT_MAX = 5
         /** Fokus-Wechsel und Takt fallen oft zusammen — nicht zwei Dialoge binnen 100 ms. */
         const val NACHHEFT_MINDESTABSTAND_MS = 2_000L
+
+        const val LEISTE_WARTEN_MS = 500L
     }
 
     override fun onDestroy() {
@@ -167,10 +183,8 @@ class KioskActivity : AppCompatActivity() {
         // Kurz warten: direkt im Fokus-Wechsel ist das Fenster noch nicht immer
         // „sichtbar" genug für startLockTask.
         if (hasFocus) handler.postDelayed({ nachheftenFallsNoetig() }, 600)
-        // Das vorige Fenster (PIN, Menü, Tastatur) baut seine Leisten verzögert
-        // ab — darum erst danach, und nur, wenn nicht schon das nächste offen ist.
-        handler.removeCallbacks(vollbildErneuern)
-        if (hasFocus) handler.postDelayed(vollbildErneuern, 400)
+        // Solange PIN oder Menü vorn waren, blieb die Leiste stehen — jetzt weg damit.
+        if (hasFocus) leisteSpaeterAusblenden()
     }
 
     /**

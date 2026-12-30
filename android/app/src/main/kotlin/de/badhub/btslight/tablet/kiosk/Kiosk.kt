@@ -112,11 +112,8 @@ object Kiosk {
         a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         helligkeitSetzen(a, helligkeit)
         WindowCompat.setDecorFitsSystemWindows(a.window, false)
-        leisten(a).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-        platzFuerLeiste(a)
+        leisten(a).systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        leistenAusblenden(a)
         val besitzer = istBesitzer(a)
         val touchGesperrt = runCatching {
             Settings.Secure.getInt(a.contentResolver, SperrRegel.TODDLER_TOUCH_SCHALTER, 0) == 1
@@ -133,26 +130,23 @@ object Kiosk {
 
     private fun leisten(a: Activity) = WindowInsetsControllerCompat(a.window, a.window.decorView)
 
-    /**
-     * Systemleisten wieder ausblenden, nachdem ein anderes Fenster vorn war:
-     * PIN, Tastatur und Menü holen die untere Leiste zurück, und auf Fire OS
-     * blieb sie danach stehen und verdeckte „Punkt zurück" (30.12.2026).
-     * Erst `show`, dann `hide`: Hält die App die Leiste noch für ausgeblendet,
-     * bliebe ein bloßes `hide` womöglich ohne Wirkung.
-     */
-    fun vollbildErneuern(a: Activity) = leisten(a).run {
-        show(WindowInsetsCompat.Type.systemBars())
-        hide(WindowInsetsCompat.Type.systemBars())
-    }
+    /** Systemleisten (wieder) ausblenden — siehe [leistenBeobachten]. */
+    fun leistenAusblenden(a: Activity) = leisten(a).hide(WindowInsetsCompat.Type.systemBars())
 
     /**
-     * Rückfall: Steht die untere Leiste trotzdem, rückt der Inhalt darüber,
-     * statt darunter zu verschwinden. Eine nur kurz hereingewischte Leiste
-     * meldet Android nicht als Inset — die Seite springt dabei nicht.
+     * Android blendet die untere Leiste von sich aus wieder ein — nach PIN,
+     * Tastatur und Menü, auf Fire OS auch beim Fixieren, ganz ohne
+     * Fokus-Wechsel. Sie blieb stehen und verdeckte „Punkt zurück"
+     * (30.12.2026). Darum auf die Leiste selbst hören: [leisteSteht] melden,
+     * und bis sie weg ist, rückt der Inhalt darüber. Eine nur kurz
+     * hereingewischte Leiste meldet Android nicht als Inset.
      */
-    private fun platzFuerLeiste(a: Activity) {
+    fun leistenBeobachten(a: Activity, leisteSteht: () -> Unit) {
         ViewCompat.setOnApplyWindowInsetsListener(a.findViewById(android.R.id.content)) { v, insets ->
-            v.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom)
+            val leiste = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            v.setPadding(leiste.left, 0, leiste.right, leiste.bottom)
+            // Zur offenen Tastatur gehört die Leiste (Knopf „Tastatur zu").
+            if (insets.isVisible(WindowInsetsCompat.Type.navigationBars()) && !insets.isVisible(WindowInsetsCompat.Type.ime())) leisteSteht()
             insets
         }
     }
