@@ -12,10 +12,12 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import de.badhub.btslight.tablet.kern.Entschlackung
+import de.badhub.btslight.tablet.kern.Helligkeit
 import de.badhub.btslight.tablet.kern.SperrRegel
 
 /**
@@ -89,8 +91,14 @@ object Kiosk {
     /** Ergebnis von [sperren] — die Wartekarte formuliert je Fall einen anderen Hinweis. */
     enum class Sperre { Angeheftet, TouchGesperrt, Fehlgeschlagen }
 
-    /** Fensterhelligkeit im Kiosk (0..1). 30 %: gut lesbar am Feld, schont den Akku. */
-    const val HELLIGKEIT = 0.3f
+    /**
+     * Helligkeit fürs eigene Fenster — braucht keine Berechtigung und wirkt,
+     * solange die App vorn ist (im Kiosk: immer). Die Systemhelligkeit bleibt
+     * unangetastet, die Energiesparmodus-Einstellung setzt das Skript.
+     */
+    fun helligkeitSetzen(a: Activity, h: Helligkeit) {
+        a.window.attributes = a.window.attributes.apply { screenBrightness = h.fensterwert }
+    }
 
     /**
      * Vollbild + Wachhalten + Lock-Task. Ohne Gerätebesitzer auf Fire OS wird
@@ -100,17 +108,12 @@ object Kiosk {
      * Ohne Besitzer zeigt Android bei jedem Anheften den Fixier-Dialog; den
      * bestätigt `BestaetigungsDienst`.
      */
-    fun sperren(a: Activity, log: (String) -> Unit): Sperre {
+    fun sperren(a: Activity, helligkeit: Helligkeit, log: (String) -> Unit): Sperre {
         a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Helligkeit fürs eigene Fenster — braucht keine Berechtigung und wirkt,
-        // solange die App vorn ist (im Kiosk: immer). Die Systemhelligkeit bleibt
-        // unangetastet, die Energiesparmodus-Einstellung setzt das Skript.
-        a.window.attributes = a.window.attributes.apply { screenBrightness = HELLIGKEIT }
+        helligkeitSetzen(a, helligkeit)
         WindowCompat.setDecorFitsSystemWindows(a.window, false)
-        WindowInsetsControllerCompat(a.window, a.window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        leisten(a).systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        leistenAusblenden(a)
         val besitzer = istBesitzer(a)
         val touchGesperrt = runCatching {
             Settings.Secure.getInt(a.contentResolver, SperrRegel.TODDLER_TOUCH_SCHALTER, 0) == 1
@@ -123,6 +126,29 @@ object Kiosk {
             .onSuccess { log("Kiosk: Lock-Task aktiv (Besitzer=$besitzer, Hersteller=${Build.MANUFACTURER})") }
             .onFailure { log("Kiosk: Lock-Task fehlgeschlagen: ${it.message}") }
             .fold({ Sperre.Angeheftet }, { Sperre.Fehlgeschlagen })
+    }
+
+    private fun leisten(a: Activity) = WindowInsetsControllerCompat(a.window, a.window.decorView)
+
+    /** Systemleisten (wieder) ausblenden — siehe [leistenBeobachten]. */
+    fun leistenAusblenden(a: Activity) = leisten(a).hide(WindowInsetsCompat.Type.systemBars())
+
+    /**
+     * Android blendet die untere Leiste von sich aus wieder ein — nach PIN,
+     * Tastatur und Menü, auf Fire OS auch beim Fixieren, ganz ohne
+     * Fokus-Wechsel. Sie blieb stehen und verdeckte „Punkt zurück"
+     * (30.12.2026). Darum auf die Leiste selbst hören: [leisteSteht] melden,
+     * und bis sie weg ist, rückt der Inhalt darüber. Eine nur kurz
+     * hereingewischte Leiste meldet Android nicht als Inset.
+     */
+    fun leistenBeobachten(a: Activity, leisteSteht: () -> Unit) {
+        ViewCompat.setOnApplyWindowInsetsListener(a.findViewById(android.R.id.content)) { v, insets ->
+            val leiste = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            v.setPadding(leiste.left, 0, leiste.right, leiste.bottom)
+            // Zur offenen Tastatur gehört die Leiste (Knopf „Tastatur zu").
+            if (insets.isVisible(WindowInsetsCompat.Type.navigationBars()) && !insets.isVisible(WindowInsetsCompat.Type.ime())) leisteSteht()
+            insets
+        }
     }
 
     /** Ist die eigene Task gerade angeheftet (Lock-Task oder Anheften)? */

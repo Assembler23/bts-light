@@ -33,6 +33,7 @@ import de.badhub.btslight.tablet.kern.AkkuAnzeige
 import de.badhub.btslight.tablet.kern.DreiFinger
 import de.badhub.btslight.tablet.kern.Ereignis
 import de.badhub.btslight.tablet.kern.GeraeteId
+import de.badhub.btslight.tablet.kern.Helligkeit
 import de.badhub.btslight.tablet.kern.Huelle
 import de.badhub.btslight.tablet.kern.LogPuffer
 import de.badhub.btslight.tablet.kern.PinRegel
@@ -98,7 +99,8 @@ class KioskActivity : AppCompatActivity() {
 
         log.schreibe("Start $geraeteId, Version ${BuildConfig.VERSION_NAME}")
         Kiosk.einrichten(this, log::schreibe)
-        sperre = Kiosk.sperren(this, log::schreibe)
+        Kiosk.leistenBeobachten(this, ::leisteSpaeterAusblenden)
+        sperre = Kiosk.sperren(this, einstellungen.helligkeit, log::schreibe)
         wartekarteHinweis.visibility = if (Kiosk.istBesitzer(this)) View.GONE else View.VISIBLE
         sperrHinweisAnzeigen()
         // Anheften wirkt über SystemUI asynchron und bleibt aus, solange Fire OS
@@ -129,6 +131,20 @@ class KioskActivity : AppCompatActivity() {
 
     private var sperre = Kiosk.Sperre.Fehlgeschlagen
     private var nachheftVersuche = 0
+
+    /** Nur mit Fokus: Über einem offenen Dialog bestimmt dieser die Leisten. */
+    private val leisteAusblenden = Runnable { if (hasWindowFocus()) Kiosk.leistenAusblenden(this) }
+
+    /**
+     * Kurz warten und zusammenfassen: Fixieren und Dialoge bauen ihre Leisten
+     * verzögert um. Blendet Android sie danach erneut ein, meldet sie sich
+     * wieder — höchstens ein Versuch je Wartezeit.
+     */
+    private fun leisteSpaeterAusblenden() {
+        handler.removeCallbacks(leisteAusblenden)
+        handler.postDelayed(leisteAusblenden, LEISTE_WARTEN_MS)
+    }
+
     private var letzterNachheftMs = 0L
 
     private companion object {
@@ -137,6 +153,8 @@ class KioskActivity : AppCompatActivity() {
         const val NACHHEFT_MAX = 5
         /** Fokus-Wechsel und Takt fallen oft zusammen — nicht zwei Dialoge binnen 100 ms. */
         const val NACHHEFT_MINDESTABSTAND_MS = 2_000L
+
+        const val LEISTE_WARTEN_MS = 500L
     }
 
     override fun onDestroy() {
@@ -165,6 +183,8 @@ class KioskActivity : AppCompatActivity() {
         // Kurz warten: direkt im Fokus-Wechsel ist das Fenster noch nicht immer
         // „sichtbar" genug für startLockTask.
         if (hasFocus) handler.postDelayed({ nachheftenFallsNoetig() }, 600)
+        // Solange PIN oder Menü vorn waren, blieb die Leiste stehen — jetzt weg damit.
+        if (hasFocus) leisteSpaeterAusblenden()
     }
 
     /**
@@ -444,6 +464,7 @@ class KioskActivity : AppCompatActivity() {
             getString(R.string.menu_neu_suchen),
             getString(R.string.menu_adresse),
             getString(R.string.menu_pin),
+            getString(R.string.menu_helligkeit),
             getString(R.string.menu_verlassen),
         )
         AlertDialog.Builder(this).setTitle(R.string.menu_titel).setItems(eintraege) { _, i ->
@@ -452,9 +473,25 @@ class KioskActivity : AppCompatActivity() {
                 1 -> verarbeite(Ereignis.Handgriff)
                 2 -> adresseAbfragen()
                 3 -> pinFestlegen(erstStart = false) { }
-                4 -> { log.schreibe("Kiosk verlassen"); Kiosk.verlassen(this, log::schreibe) }
+                4 -> helligkeitWaehlen()
+                5 -> { log.schreibe("Kiosk verlassen"); Kiosk.verlassen(this, log::schreibe) }
             }
         }.setNegativeButton(R.string.abbrechen, null).show()
+    }
+
+    /**
+     * Ein Tipp wirkt und speichert sofort; der Dialog bleibt offen, damit man
+     * die Stufen am Feld vergleichen kann.
+     */
+    private fun helligkeitWaehlen() {
+        val stufen = Helligkeit.values()
+        AlertDialog.Builder(this).setTitle(R.string.menu_helligkeit)
+            .setSingleChoiceItems(stufen.map { it.beschriftung }.toTypedArray(), einstellungen.helligkeit.ordinal) { _, i ->
+                einstellungen.helligkeit = stufen[i]
+                Kiosk.helligkeitSetzen(this, stufen[i])
+                log.schreibe("Helligkeit: ${stufen[i].beschriftung}")
+            }
+            .setPositiveButton(R.string.fertig, null).show()
     }
 
     /**

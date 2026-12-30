@@ -6,6 +6,17 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
 
+## v0.9.495
+
+- **Kiosk-App: Helligkeit wählbar** – im Kiosk-Menü (drei Finger, PIN) gibt es jetzt „Helligkeit“ mit Dunkel
+  (20 %), Normal (30 %) und Hell (60 %). Das Tablet merkt sich die Wahl. **Neuer Standard ist Dunkel (20 %)** statt
+  bisher fest 30 %, damit der Akku länger hält.
+- **Kiosk-App: „Punkt zurück“ nicht mehr abgeschnitten** – nach PIN-Eingabe, Kiosk-Menü oder dem Fixieren
+  beim Start konnte die Android-Leiste unten stehen bleiben und die Schaltfläche verdecken. Die App blendet sie jetzt wieder aus; bleibt
+  sie doch einmal stehen, rückt die Seite darüber.
+- Beides kommt mit der **Tablet-App**, nicht über das Auto-Update des Turnier-PCs: Die neue APK muss einmal auf
+  jedes Tablet.
+
 ## v0.9.494
 
 - **Turnierkern 0.29.0** – gleiche Version wie badhub. Neu im Kern: Im Schleifchenturnier mit Spielstärke spielt

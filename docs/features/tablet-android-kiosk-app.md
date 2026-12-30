@@ -119,7 +119,7 @@ eingeschalteter Ortung lesbar, für ein Kiosk-Gerät unangemessen.
 
 Zwei Sekunden Fingerdruck in der **linken oberen Ecke** → PIN-Abfrage →
 Menü: **Turnier-PC neu suchen** · **Adresse von Hand eingeben** (fremdes
-Subnetz) · **PIN ändern** · **Kiosk verlassen**. Die PIN ist die Kiosk-PIN
+Subnetz) · **PIN ändern** · **Helligkeit** · **Kiosk verlassen**. Die PIN ist die Kiosk-PIN
 der App (4–8 Ziffern), vergeben beim ersten Start ohne gespeicherte PIN.
 Sie ist **getrennt** von `tablet_settings_pin` der Tablet-Seite (zwei
 Ebenen, siehe [tablet-kiosk.md](../tablet-kiosk.md)).
@@ -222,8 +222,8 @@ suspend` (Letzteres greift auch bei protected); TABU zusätzlich
 deaktiviert, 81 angehalten, 0 verweigert (kompletter Skriptlauf), Prozesse
 26 → 17, App/WLAN/Lobby in Ordnung;
 `adep`/`storagemanager` kommen von selbst zurück, OTA/`kso` laufen
-angehalten weiter als Prozess. Akku: Fensterhelligkeit 30 % in der App
-(`Kiosk.HELLIGKEIT`), Energiesparmodus + sticky per Skript.
+angehalten weiter als Prozess. Akku: Fensterhelligkeit 20 % in der App
+(Standard, bis v0.9.494 fest 30 %; wählbar im Hüllen-Menü, `kern/Helligkeit.kt`), Energiesparmodus + sticky per Skript.
 
 **Nachlese 08.09.2026 (v0.9.285) — Entschlacken (Stufe 1, überholt durch
 Stufe 2 oben: Fire-Tools-Liste, `disable-user` + `suspend`, `tcomm` nicht
