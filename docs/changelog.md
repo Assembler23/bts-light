@@ -6,6 +6,12 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
 
+## v0.9.494
+
+- **Turnierkern 0.29.0** – gleiche Version wie badhub. Neu im Kern: Im Schleifchenturnier mit Spielstärke spielt
+  stark möglichst mit schwach; bisher konnten zwei Starke gegen zwei Starke gelost werden.
+- **BTP-Turniere** bleiben unverändert.
+
 ## v0.9.493
 
 - **Feste Halle ohne Vorbereitungs-Aufruf** – neues Häkchen unter „Disziplinen je Halle“: Spielt jede Disziplin
