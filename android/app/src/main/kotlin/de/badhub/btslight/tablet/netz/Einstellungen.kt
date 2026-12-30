@@ -1,8 +1,9 @@
 package de.badhub.btslight.tablet.netz
 
 import android.content.Context
+import de.badhub.btslight.tablet.kern.Helligkeit
 
-/** Zwei Werte überleben den Neustart: die gemerkte IP und die Kiosk-PIN. Kein Feld. */
+/** Drei Werte überleben den Neustart: die gemerkte IP, die Kiosk-PIN und die Helligkeit. Kein Feld. */
 class Einstellungen(ctx: Context) {
     private val p = ctx.getSharedPreferences("huelle", Context.MODE_PRIVATE)
 
@@ -13,4 +14,8 @@ class Einstellungen(ctx: Context) {
     var pin: String?
         get() = p.getString("pin", null)
         set(v) = p.edit().putString("pin", v).apply()
+
+    var helligkeit: Helligkeit
+        get() = Helligkeit.aus(p.getString("helligkeit", null))
+        set(v) = p.edit().putString("helligkeit", v.kennung).apply()
 }

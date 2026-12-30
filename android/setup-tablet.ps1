@@ -236,7 +236,7 @@ adb shell settings put secure accessibility_enabled 1
 # Akku: Energiesparmodus. Fire OS setzt `low_power` beim Boot am Ladekabel
 # zurück — verlässlich ist die Automatik-Schwelle: bei 100 % greift der
 # Sparmodus, sobald das Kabel ab ist (simuliert geprüft 08.09.2026). Die
-# Helligkeit setzt die App selbst für ihr Fenster (30 %).
+# Helligkeit setzt die App selbst für ihr Fenster (Standard 20 %).
 Write-Host "Akku: Energiesparmodus (Automatik ab 100 %, sticky)"
 adb shell settings put global low_power_trigger_level 100
 adb shell settings put global automatic_power_save_mode 0

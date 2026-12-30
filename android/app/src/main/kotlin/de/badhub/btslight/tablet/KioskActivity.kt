@@ -33,6 +33,7 @@ import de.badhub.btslight.tablet.kern.AkkuAnzeige
 import de.badhub.btslight.tablet.kern.DreiFinger
 import de.badhub.btslight.tablet.kern.Ereignis
 import de.badhub.btslight.tablet.kern.GeraeteId
+import de.badhub.btslight.tablet.kern.Helligkeit
 import de.badhub.btslight.tablet.kern.Huelle
 import de.badhub.btslight.tablet.kern.LogPuffer
 import de.badhub.btslight.tablet.kern.PinRegel
@@ -98,7 +99,7 @@ class KioskActivity : AppCompatActivity() {
 
         log.schreibe("Start $geraeteId, Version ${BuildConfig.VERSION_NAME}")
         Kiosk.einrichten(this, log::schreibe)
-        sperre = Kiosk.sperren(this, log::schreibe)
+        sperre = Kiosk.sperren(this, einstellungen.helligkeit, log::schreibe)
         wartekarteHinweis.visibility = if (Kiosk.istBesitzer(this)) View.GONE else View.VISIBLE
         sperrHinweisAnzeigen()
         // Anheften wirkt über SystemUI asynchron und bleibt aus, solange Fire OS
@@ -129,6 +130,7 @@ class KioskActivity : AppCompatActivity() {
 
     private var sperre = Kiosk.Sperre.Fehlgeschlagen
     private var nachheftVersuche = 0
+    private val vollbildErneuern = Runnable { if (hasWindowFocus()) Kiosk.vollbildErneuern(this) }
     private var letzterNachheftMs = 0L
 
     private companion object {
@@ -165,6 +167,10 @@ class KioskActivity : AppCompatActivity() {
         // Kurz warten: direkt im Fokus-Wechsel ist das Fenster noch nicht immer
         // „sichtbar" genug für startLockTask.
         if (hasFocus) handler.postDelayed({ nachheftenFallsNoetig() }, 600)
+        // Das vorige Fenster (PIN, Menü, Tastatur) baut seine Leisten verzögert
+        // ab — darum erst danach, und nur, wenn nicht schon das nächste offen ist.
+        handler.removeCallbacks(vollbildErneuern)
+        if (hasFocus) handler.postDelayed(vollbildErneuern, 400)
     }
 
     /**
@@ -444,6 +450,7 @@ class KioskActivity : AppCompatActivity() {
             getString(R.string.menu_neu_suchen),
             getString(R.string.menu_adresse),
             getString(R.string.menu_pin),
+            getString(R.string.menu_helligkeit),
             getString(R.string.menu_verlassen),
         )
         AlertDialog.Builder(this).setTitle(R.string.menu_titel).setItems(eintraege) { _, i ->
@@ -452,9 +459,25 @@ class KioskActivity : AppCompatActivity() {
                 1 -> verarbeite(Ereignis.Handgriff)
                 2 -> adresseAbfragen()
                 3 -> pinFestlegen(erstStart = false) { }
-                4 -> { log.schreibe("Kiosk verlassen"); Kiosk.verlassen(this, log::schreibe) }
+                4 -> helligkeitWaehlen()
+                5 -> { log.schreibe("Kiosk verlassen"); Kiosk.verlassen(this, log::schreibe) }
             }
         }.setNegativeButton(R.string.abbrechen, null).show()
+    }
+
+    /**
+     * Ein Tipp wirkt und speichert sofort; der Dialog bleibt offen, damit man
+     * die Stufen am Feld vergleichen kann.
+     */
+    private fun helligkeitWaehlen() {
+        val stufen = Helligkeit.values()
+        AlertDialog.Builder(this).setTitle(R.string.menu_helligkeit)
+            .setSingleChoiceItems(stufen.map { it.beschriftung }.toTypedArray(), einstellungen.helligkeit.ordinal) { _, i ->
+                einstellungen.helligkeit = stufen[i]
+                Kiosk.helligkeitSetzen(this, stufen[i])
+                log.schreibe("Helligkeit: ${stufen[i].beschriftung}")
+            }
+            .setPositiveButton(R.string.fertig, null).show()
     }
 
     /**

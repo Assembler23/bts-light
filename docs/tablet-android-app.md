@@ -187,7 +187,7 @@ von der Kiosk-PIN:
   liegt dort „Letzten Punkt zurück", nimmt das Aufsetzen einen Punkt
   zurück).
 
-Das Menü bietet fünf Punkte:
+Das Menü bietet sechs Punkte:
 
 - **„Zurück zur Feldwahl"** (seit v0.9.484) lädt die Feldwahl des zuletzt
   gefundenen Turnier-PCs neu — der Weg aus der Check-In-Seite, die selbst
@@ -199,6 +199,17 @@ Das Menü bietet fünf Punkte:
   ist dieser Dialog abbrechbar. Eine ungültige Eingabe setzt die PIN nicht,
   sondern zeigt nur den Hinweis „PIN muss 4–8 Ziffern haben" — man landet
   wieder im Menü, statt in einer Endlosschleife zu hängen.
+- **„Helligkeit"** stellt die Bildschirmhelligkeit um: **Dunkel (20 %)**,
+  **Normal (30 %)** oder **Hell (60 %)**. Ein Tipp wirkt sofort, „Fertig"
+  schließt die Auswahl. Voreingestellt ist Dunkel; das Tablet merkt sich die
+  Wahl auch über einen Neustart. Dunkler hält der Akku länger — ist der
+  Spielstand in der Halle schlecht lesbar, heller stellen. Der Helligkeitsregler
+  von Fire OS wirkt nicht, solange die App vorn ist.
+  Auswahl seit v0.9.495.
+  <!-- pruef: "val STANDARD = Dunkel" in android/app/src/main/kotlin/de/badhub/btslight/tablet/kern/Helligkeit.kt -->
+  <!-- pruef: /Dunkel\("dunkel", 20,/ in android/app/src/main/kotlin/de/badhub/btslight/tablet/kern/Helligkeit.kt -->
+  <!-- pruef: /Normal\("normal", 30,/ in android/app/src/main/kotlin/de/badhub/btslight/tablet/kern/Helligkeit.kt -->
+  <!-- pruef: /Hell\("hell", 60,/ in android/app/src/main/kotlin/de/badhub/btslight/tablet/kern/Helligkeit.kt -->
 - **„Kiosk verlassen und App schließen"** (bis v0.9.342: „Kiosk
   verlassen") beendet die Sperre und die App. Als Gerätebesitzer
   löscht dieser Schritt zusätzlich die Home-Vorgabe der App (sonst würde
@@ -320,7 +331,7 @@ System-Abstürzen zurück): `adb shell device_config set_sync_disabled_for_tests
 persistent` — bisher nicht nötig.
 
 **Akku (seit v0.9.285):** Die App setzt die Helligkeit ihres Fensters auf
-30 % (`Kiosk.HELLIGKEIT`, ohne Berechtigung, wirkt solange die App vorn ist
+20 % (Standard, bis v0.9.494 fest 30 %; im Hüllen-Menü änderbar: `kern/Helligkeit.kt`, ohne Berechtigung, wirkt solange die App vorn ist
 — im Kiosk immer). Das Skript hält den Bildschirm am Ladekabel wach und
 schaltet den Energiesparmodus über die **Automatik-Schwelle 100 %** ein:
 Fire OS setzt den direkten Schalter beim Boot am Kabel zurück, die Schwelle
