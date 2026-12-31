@@ -6,6 +6,14 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
 
+## v0.9.496
+
+- **Ansage: OpenAI Realtime als Nachfolger** – OpenAI schaltet `gpt-4o-mini-tts` am 06.01.2027 ab. Neu in der
+  Auswahl **Sprachdienst**: „OpenAI Realtime (gpt-realtime-2.1-mini)“ mit demselben Schlüssel und derselben Stimme.
+  Der bisherige OpenAI-Eintrag bleibt bis zur Abschaltung daneben, damit man zurückschalten kann. Das Realtime-Modell
+  liest nicht garantiert wörtlich; die App prüft das Transkript, erzeugt bei Abweichung einmal neu und lässt sonst
+  für diese Ansage die Ersatzstimme sprechen. Neue Stimmen in der Liste: Marin und Cedar.
+
 ## v0.9.495
 
 - **Kiosk-App: Helligkeit wählbar** – im Kiosk-Menü (drei Finger, PIN) gibt es jetzt „Helligkeit“ mit Dunkel

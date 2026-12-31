@@ -36,6 +36,17 @@ fn anweisung(t: &TtsText) -> String {
 }
 
 fn cache_schluessel(voice: &str, modell: &str, t: &TtsText, format: Format) -> String {
+    if ist_realtime(modell) {
+        // Eigener Zweig: Realtime sendet das genaue Tempo und eine eigene
+        // Anweisung — beides gehört in den Schlüssel.
+        return format!(
+            "openai|{modell}|{voice}|{}|{}|{:.2}|{}|wav24",
+            t.sprache,
+            crate::openai_realtime::anweisung(t),
+            crate::openai_realtime::tempo(t),
+            t.text
+        );
+    }
     let f = match format {
         Format::Mp3 => "",
         Format::Wav24 => "|wav24",
@@ -61,7 +72,32 @@ pub fn aus_cache(
     format: Format,
 ) -> Option<Vec<u8>> {
     let t = ssml_zu_text(ssml, Pausen::Satzzeichen);
+    let (voice, format) = realtime_angleichen(voice, modell, format);
     netz::cache_holen(cache_dir, &cache_schluessel(voice, modell, &t, format))
+}
+
+/// Der neue Weg (Realtime) liefert immer WAV und kennt nicht jede Stimme
+/// des alten — Cache-Schlüssel und Anfrage nehmen die angeglichenen Werte.
+fn realtime_angleichen<'a>(voice: &'a str, modell: &str, format: Format) -> (&'a str, Format) {
+    if ist_realtime(modell) {
+        (crate::openai_realtime::stimme(voice), Format::Wav24)
+    } else {
+        (voice, format)
+    }
+}
+
+/// `true` für das Realtime-Modell (seit v0.9.496, Nachfolger von
+/// `gpt-4o-mini-tts`, das OpenAI am 06.01.2027 abschaltet).
+pub fn ist_realtime(modell: &str) -> bool {
+    modell == crate::openai_realtime::MODELL
+}
+
+/// MIME-Typ des Ergebnisses.
+pub fn mime_fuer(modell: &str, format: Format) -> &'static str {
+    match realtime_angleichen("", modell, format).1 {
+        Format::Mp3 => "audio/mpeg",
+        Format::Wav24 => "audio/wav",
+    }
 }
 
 /// Vertont; mit `cache_dir` über den Plattencache, ohne nur im Speicher.
@@ -74,6 +110,7 @@ pub async fn vertonen(
     format: Format,
 ) -> Result<(Vec<u8>, bool), TtsFehler> {
     let t = ssml_zu_text(ssml, Pausen::Satzzeichen);
+    let (voice, format) = realtime_angleichen(voice, modell, format);
     let schluessel = cache_schluessel(voice, modell, &t, format);
     if let Some(bytes) = cache_dir.and_then(|d| netz::cache_holen(d, &schluessel)) {
         return Ok((bytes, true));
@@ -83,6 +120,15 @@ pub async fn vertonen(
     }
     if t.text.is_empty() {
         return Err(TtsFehler::inhalt("OpenAI: leerer Ansagetext"));
+    }
+    if ist_realtime(modell) {
+        let wav =
+            crate::openai_realtime::vertonen_ueber(&crate::openai_realtime::url(), key, voice, &t)
+                .await?;
+        if let Some(d) = cache_dir {
+            netz::cache_ablegen(d, &schluessel, &wav);
+        }
+        return Ok((wav, false));
     }
     let body = serde_json::json!({
         "model": modell,
@@ -156,6 +202,35 @@ mod tests {
         assert_ne!(
             a,
             cache_schluessel("coral", "m", &t(0.8, "de"), Format::Wav24)
+        );
+    }
+
+    #[test]
+    fn realtime_liefert_immer_wav_und_gleicht_die_stimme_an() {
+        let rt = crate::openai_realtime::MODELL;
+        assert_eq!(mime_fuer(rt, Format::Mp3), "audio/wav");
+        assert_eq!(mime_fuer("gpt-4o-mini-tts", Format::Mp3), "audio/mpeg");
+        assert_eq!(
+            realtime_angleichen("nova", rt, Format::Mp3),
+            ("marin", Format::Wav24)
+        );
+        assert_eq!(
+            realtime_angleichen("nova", "gpt-4o-mini-tts", Format::Mp3),
+            ("nova", Format::Mp3)
+        );
+    }
+
+    #[test]
+    fn realtime_schluessel_kennt_das_genaue_tempo() {
+        let rt = crate::openai_realtime::MODELL;
+        let a = cache_schluessel("marin", rt, &t(0.8, "de"), Format::Wav24);
+        assert_ne!(
+            a,
+            cache_schluessel("marin", rt, &t(0.9, "de"), Format::Wav24)
+        );
+        assert_ne!(
+            a,
+            cache_schluessel("marin", "gpt-4o-mini-tts", &t(0.8, "de"), Format::Wav24)
         );
     }
 }

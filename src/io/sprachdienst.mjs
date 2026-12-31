@@ -11,7 +11,8 @@ export const DIENSTE = [
   { wert: "elevenlabs_v3", name: "ElevenLabs v3", art: "elevenlabs" },
   { wert: "elevenlabs_v4", name: "ElevenLabs v4", art: "elevenlabs" },
   { wert: "elevenlabs_flash", name: "ElevenLabs Flash v2.5 (günstiger)", art: "elevenlabs" },
-  { wert: "openai", name: "OpenAI (gpt-4o-mini-tts)", art: "openai" },
+  { wert: "openai", name: "OpenAI (gpt-4o-mini-tts, endet 06.01.2027)", art: "openai" },
+  { wert: "openai_realtime", name: "OpenAI Realtime (gpt-realtime-2.1-mini)", art: "openai" },
   { wert: "gemini_38_flash", name: "Gemini 3.8 Flash TTS", art: "gemini" },
   { wert: "gemini_38_lite", name: "Gemini 3.8 Flash-Lite TTS (günstiger)", art: "gemini" },
   // Zusätzlich über OpenRouter (Spec `ansage-openrouter`): ein Schlüssel für

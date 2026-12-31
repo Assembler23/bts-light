@@ -618,6 +618,10 @@ Cloud-Stimme dort zwischen **Azure**, **ElevenLabs**, **OpenAI** und
 **Gemini** umschalten (Auswahl **Sprachdienst**, wirkt sofort, sobald der
 Dienst eingerichtet ist); Details:
 [Weitere Sprachdienste](announcements.md#weitere-sprachdienste-elevenlabs-openai-gemini-seit-v09336).
+Seit v0.9.496 gibt es dort **OpenAI Realtime (gpt-realtime-2.1-mini)** als
+Nachfolger des alten OpenAI-Eintrags, den OpenAI am 06.01.2027 abschaltet —
+gleicher Schlüssel, gleiche Stimme; Details:
+[Weitere Sprachdienste](announcements.md#weitere-sprachdienste-elevenlabs-openai-gemini-seit-v09336).
 Seit v0.9.477 stehen dort zusätzlich Modelle mit „OpenRouter:" davor. Sie
 brauchen nur einen **OpenRouter-Schlüssel**; Details:
 [Sprachdienste über OpenRouter](announcements.md#sprachdienste-über-openrouter-seit-v09477).
