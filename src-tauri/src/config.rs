@@ -1005,6 +1005,7 @@ pub const DIENSTE: &[&str] = &[
     "elevenlabs_v4",
     "elevenlabs_flash",
     "openai",
+    "openai_realtime",
     "gemini_38_flash",
     "gemini_38_lite",
     "openrouter_eleven_v2",
@@ -1036,6 +1037,8 @@ pub fn dienst_art(dienst: &str) -> DienstArt {
         "elevenlabs_v4" => DienstArt::ElevenLabs("eleven_v4"),
         "elevenlabs_flash" => DienstArt::ElevenLabs("eleven_flash_v2_5"),
         "openai" => DienstArt::OpenAi("gpt-4o-mini-tts"),
+        // Nachfolger (v0.9.496); der alte Weg bleibt wählbar bis zur Abschaltung.
+        "openai_realtime" => DienstArt::OpenAi(crate::openai_realtime::MODELL),
         "gemini_38_flash" => DienstArt::Gemini("gemini-3.8-flash-tts"),
         "gemini_38_lite" => DienstArt::Gemini("gemini-3.8-flash-lite-tts"),
         "openrouter_eleven_v2" => DienstArt::OpenRouter("elevenlabs/eleven-multilingual-v2"),
@@ -2311,6 +2314,19 @@ mod sprachdienst_tests {
             "gemini_38_flash"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn openai_realtime_steht_neben_dem_alten_weg() {
+        assert_eq!(
+            dienst_art("openai_realtime"),
+            DienstArt::OpenAi(crate::openai_realtime::MODELL)
+        );
+        assert_eq!(dienst_art("openai"), DienstArt::OpenAi("gpt-4o-mini-tts"));
+        assert_eq!(
+            dienst_wert(dienst_art("openai_realtime")),
+            "openai_realtime"
+        );
+        assert_eq!(dienst_wert(dienst_art("openai")), "openai");
     }
 
     #[test]

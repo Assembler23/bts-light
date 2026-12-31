@@ -2221,7 +2221,7 @@ impl TtsZiel {
                     .await?,
             ),
             Self::OpenAi { key, voice, modell } => (
-                mp3_oder_wav,
+                crate::openai_tts::mime_fuer(modell, format),
                 crate::openai_tts::vertonen(key, voice, modell, ssml, cache_dir, format).await?,
             ),
             Self::Gemini { key, voice, modell } => (
@@ -2299,7 +2299,7 @@ impl Stimme for TtsZiel {
                 crate::elevenlabs_tts::aus_cache(voice, modell, ssml, dir, format)?,
             ),
             Self::OpenAi { voice, modell, .. } => (
-                mp3_oder_wav,
+                crate::openai_tts::mime_fuer(modell, format),
                 crate::openai_tts::aus_cache(voice, modell, ssml, dir, format)?,
             ),
             Self::Gemini { voice, modell, .. } => (
@@ -2341,6 +2341,11 @@ impl Stimme for TtsZiel {
             // OpenRouter: ein Umweg mehr, und für Gemini-Modelle gilt dort
             // dieselbe lange Rechenzeit — lieber messen als abschneiden.
             Self::Gemini { .. } | Self::OpenRouter { .. } => crate::tts_netzlage::GEMINI_FRIST,
+            // Realtime: WebSocket-Aufbau plus ganze Antwort, ggf. zweiter
+            // Versuch (`openai_realtime::ZWEITER_VERSUCH_BIS`).
+            Self::OpenAi { modell, .. } if crate::openai_tts::ist_realtime(modell) => {
+                crate::tts_netzlage::GEMINI_FRIST
+            }
             _ => crate::tts_netzlage::HARTE_FRIST,
         }
     }

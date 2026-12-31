@@ -1040,7 +1040,7 @@ Spec: [features/ansage-elevenlabs.md](features/ansage-elevenlabs.md).
 
 **Bedienung:** Seite **Ansagen** → „Hochwertige Cloud-Stimme" anhaken →
 Auswahl **Sprachdienst**: Azure · ElevenLabs v2 · v3 · v4 · Flash v2.5 ·
-OpenAI · Gemini 3.8 Flash · Gemini 3.8 Flash-Lite. Ist der gewählte Dienst schon fertig
+OpenAI · OpenAI Realtime · Gemini 3.8 Flash · Gemini 3.8 Flash-Lite. Ist der gewählte Dienst schon fertig
 eingerichtet (Schlüssel gespeichert), gilt der Wechsel **sofort** ab der
 nächsten Ansage, ohne den Speichern-Knopf — zum Vergleichen einfach hin- und
 herschalten. Fehlt der Schlüssel noch, bleibt der bisherige Dienst aktiv, bis
@@ -1083,6 +1083,33 @@ Einrichten nicht ihre Stimme.
   stehen jetzt in einem eigenen Feld statt vor dem Text — die Anweisung kann
   also nicht mehr mitgesprochen werden. Die Anfrage geht mit `store: false`
   raus, damit Google sie nicht als Interaktion aufbewahrt.
+- **OpenAI Realtime statt `gpt-4o-mini-tts` (seit v0.9.496):** OpenAI schaltet
+  `gpt-4o-mini-tts` am **06.01.2027** ab. Der Nachfolger
+  `gpt-realtime-2.1-mini` steht als eigener Eintrag **OpenAI Realtime
+  (gpt-realtime-2.1-mini)** in der Auswahl; der alte Eintrag bleibt bis zur
+  Abschaltung daneben, damit man im Turnier zurückschalten kann. Beide nutzen
+  **denselben Schlüssel und dieselbe Stimmwahl**. Realtime kennt `nova`,
+  `onyx` und `fable` nicht — dort spricht dann `marin` bzw. `cedar` (von
+  OpenAI als beste Stimmen empfohlen, jetzt auch in der Liste).
+  <!-- pruef: "OpenAI Realtime (gpt-realtime-2.1-mini)" in src/io/sprachdienst.mjs -->
+  <!-- pruef: "gpt-realtime-2.1-mini" in src-tauri/src/openai_realtime.rs -->
+  - **Technik:** Realtime läuft nicht über `/v1/audio/speech`, sondern über
+    eine WebSocket-Verbindung je Ansage(-Teil) (`wss://api.openai.com/v1/realtime`):
+    `session.update` (Stimme, Tempo als `speed` 0,25–1,5, PCM 24 kHz), dann
+    `response.create` mit dem Text; Audio kommt immer als WAV.
+  - **Nicht garantiert wörtlich:** Das Modell ist ein Gesprächsmodell und kann
+    umformulieren oder antworten. Die App vergleicht das mitgelieferte
+    Transkript mit dem Text (mindestens 80 % der Wörter, Zahlen zählen nicht,
+    nicht viel länger). Weicht es ab, wird einmal neu erzeugt (nur, wenn der
+    erste Versuch unter 4 s blieb); weicht auch das ab, spricht für diese
+    Ansage die Ersatzstimme, und das Log meldet „Vorlesen wich vom Text ab".
+    Nur wörtlich gelesene Ansagen kommen in den Cache.
+  - **Zeitlimit** wie bei Gemini 10 s statt 4 s (Verbindungsaufbau plus
+    ganze Antwort).
+  - **Kosten:** Audio-Ausgabe 20 $ statt 12 $ je Million Token (Text gleich);
+    Wiederholungen kommen wie immer aus dem Cache.
+  - **Ansage-Slaves** mit einer älteren Version kennen den Wert nicht und
+    sprechen dann mit Azure.
 - **Stimme:** Auswahl aus den Standardstimmen des Dienstes oder ein eigener
   Name/eine eigene ID. Eine Stimme für alle Disziplinen; die Stimme je
   Disziplin gilt nur für Azure. Voreinstellungen: ElevenLabs „Sarah", OpenAI
