@@ -456,16 +456,38 @@ Zwei Besonderheiten im Mehr-Hallen-Betrieb:
 *Erscheint erst, wenn mindestens zwei Hallen erkannt wurden oder schon Regeln
 bestehen. Die Hallen kommen aus BTP, also erst nach der Verbindung.*
 
-Hier legst du fest, in welcher Halle eine Disziplin gespielt wird. Je Regel
-wählst du einen Geltungsbereich und eine Halle:
+Hier legst du fest, in welcher Halle gespielt wird (seit v0.9.497 neu
+gegliedert):
 
-- **Kategorie** („Alle HE", „Alle DD", …) gilt als Standard für die ganze
-  Disziplin.
-- **Eine einzelne Auslosung** sticht diesen Standard für genau diese Klasse.
+- **Standard-Halle** (oben, Voreinstellung **keine**): gilt für jedes Spiel,
+  für das keine eigene Zeile steht. Damit trägst du darunter nur noch die
+  **Ausnahmen** ein. Mit Standard-Halle ist **jedes** Spiel fest an seine
+  Halle gebunden: Die automatische Hallen-Vorverteilung wirkt dann nicht, und
+  ein Spiel lässt sich auch von Hand nicht in eine andere Halle legen. Steht
+  dort eine Halle, die BTP nicht kennt (umbenannt?), warnt der Abschnitt —
+  sonst würde kein Spiel vergeben.
+  <!-- pruef: "Standard-Halle" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
+  <!-- pruef: "kennt BTP nicht als Halle" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
+  <!-- pruef: "Keine – Spiele ohne Regel überall erlaubt" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
+- Je Zeile wählst du aus einer nach Disziplin gegliederten Liste:
+  - **„Alle HD – ganze Disziplin"** — alle Konkurrenzen der Disziplin,
+  - **„HD-A – ganze Konkurrenz"** — alle Stufen dieser Konkurrenz,
+  - **„HD-A · Gruppe A"** — genau diese Stufe. Stufen stehen nur bei
+    Konkurrenzen mit mehr als einer Stufe in der Liste.
+  <!-- pruef: "ganze Konkurrenz" in src/io/hallenRegeln.mjs -->
+- Schon vergebene Einträge sind in der Liste **ausgegraut** („schon
+  vergeben"). Eine Zeile mit der Standard-Halle als Halle für eine ganze
+  Disziplin bekommt den Hinweis, dass sie nichts ändert.
+  <!-- pruef: "(schon vergeben)" in src/pages/einstellungen/SpielbetriebAbschnitte.tsx -->
+- Es gilt immer die **genaueste** Angabe: Stufe vor Konkurrenz vor Disziplin
+  vor Standard-Halle. Ältere Regeln auf eine Stufe ohne Konkurrenz (aus
+  Versionen vor v0.9.497) gelten weiter für diese Stufe in allen
+  Konkurrenzen der Disziplin.
 
-Ohne Regel gibt es keine Einschränkung. Eine Zeile, in der die Halle noch auf
-„Halle wählen …" steht, ist unvollständig und **verschwindet beim Speichern**.
-Felder ohne Hallenangabe bleiben immer erlaubt.
+Ohne Standard-Halle und ohne Regel gibt es keine Einschränkung. Eine Zeile, in
+der die Halle noch auf „Halle wählen …" steht, ist unvollständig und
+**verschwindet beim Speichern**. Felder ohne Hallenangabe bleiben immer
+erlaubt.
 
 Darunter steht das Häkchen **Spiele mit fester Halle ohne
 Vorbereitungs-Aufruf vergeben** (Voreinstellung **aus**).
@@ -476,8 +498,9 @@ Bei mehreren Hallen ohne aktive Halle vergibt die automatische Feldvergabe ein
 Spiel sonst erst, wenn es „in Vorbereitung" für seine Halle gerufen wurde —
 die Regel allein reicht nicht. Spielt jede Disziplin fest in einer Halle, setzt
 du das Häkchen: Dann belegt die Automatik ein Spiel mit Regel direkt in seiner
-Halle, ohne Aufruf. In die andere Halle rutscht es trotzdem nie. Spiele ohne
-Regel brauchen weiterhin einen Aufruf. Ist am Meetingpoint „Automatische
+Halle, ohne Aufruf. In die andere Halle rutscht es trotzdem nie. Mit
+Standard-Halle hat jedes Spiel eine Halle; ohne sie brauchen Spiele ohne Regel
+weiterhin einen Aufruf. Ist am Meetingpoint „Automatische
 Feldvergabe nur für spielbereite Partien" an, muss die Partie dort weiterhin
 bereit gemeldet sein.
 

@@ -392,6 +392,9 @@ pub struct BtpMatch {
     pub from2: Option<i64>,
     /// Name der Auslosung, z. B. "HE".
     pub draw_name: String,
+    /// Name der Konkurrenz (BTP-Event) der Auslosung, z. B. „HD-A". Leer,
+    /// wenn die Quelle keine kennt. Grundlage der Hallen-Regel je Konkurrenz.
+    pub event_name: String,
     /// Disziplin des Matches (aus dem BTP-Event abgeleitet).
     pub discipline: Discipline,
     /// Klassen-Kürzel („A", „B", „U15" …) für die Ansage — aus Event- bzw.
@@ -1138,6 +1141,23 @@ fn draw_map(t: &[Node]) -> HashMap<i64, String> {
     id_name_map(t, "Draws")
 }
 
+/// DrawID → Name der Konkurrenz (Event), zu der der Draw gehört.
+fn draw_event_map(t: &[Node]) -> HashMap<i64, String> {
+    let event_names = id_name_map(t, "Events");
+    let mut map = HashMap::new();
+    if let Some(group) = xml::find(t, "Draws") {
+        for d in group.children() {
+            if let (Some(draw_id), Some(name)) = (
+                child_int(d, "ID"),
+                child_int(d, "EventID").and_then(|eid| event_names.get(&eid)),
+            ) {
+                map.insert(draw_id, name.trim().to_string());
+            }
+        }
+    }
+    map
+}
+
 /// Extrahiert das Klassen-Kürzel aus einem Event- oder Draw-Namen: bekannte
 /// Disziplin-Wörter werden entfernt, übrig bleiben darf nur EIN kurzes
 /// Kürzel (≤ 4 Zeichen, z. B. „A", „B2", „U15"). Alles andere — insbesondere
@@ -1377,6 +1397,7 @@ fn parse_matches(
     let Some(matches) = xml::find(t, "Matches") else {
         return out;
     };
+    let draw_events = draw_event_map(t);
     for m in matches.children() {
         // Nur echte, anzeigbare Paarungen – Slots und Spiegel-Einträge
         // tragen kein IsMatch=true.
@@ -1428,6 +1449,9 @@ fn parse_matches(
             shuttles: child_int(m, "Shuttles").unwrap_or(0).max(0),
             draw_name: draw_id
                 .and_then(|id| draws.get(&id).cloned())
+                .unwrap_or_default(),
+            event_name: draw_id
+                .and_then(|id| draw_events.get(&id).cloned())
                 .unwrap_or_default(),
             discipline: draw_id
                 .and_then(|id| disciplines.get(&id).copied())
@@ -1872,6 +1896,16 @@ mod tests {
         let map = draw_discipline_map(&t);
         assert_eq!(map.get(&10), Some(&Discipline::MensSingles));
         assert_eq!(map.get(&20), Some(&Discipline::MensDoubles));
+
+        // Konkurrenz je Draw (Hallen-Regel je Konkurrenz): getrimmt.
+        let t2 = vec![
+            Node::group("Events", vec![event(1, " HD-A "), event(2, "HD-B")]),
+            Node::group("Draws", vec![draw(10, 1), draw(20, 2), draw(30, 9)]),
+        ];
+        let ev = draw_event_map(&t2);
+        assert_eq!(ev.get(&10).map(String::as_str), Some("HD-A"));
+        assert_eq!(ev.get(&20).map(String::as_str), Some("HD-B"));
+        assert_eq!(ev.get(&30), None, "unbekanntes Event: keine Konkurrenz");
 
         // Dasselbe ohne englisches Kürzel: MD bleibt Mädchendoppel.
         let t = vec![

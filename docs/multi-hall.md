@@ -168,8 +168,21 @@ Welche Disziplin/Klasse in welcher Halle gespielt wird, ist einstellbar und
   (gilt für alle Auslosungen der `discipline`, snake_case `Discipline::as_str()`);
   `draw_name` gesetzt = **Override** für genau diese Auslosung (z. B. „HE A"),
   schlägt den Default. `hall` = BTP-`Location`-Name. (`config.rs`)
-- **Auflösung:** `AppConfig::allowed_hall_for(discipline, draw_name)` (Override →
-  Default → `None` = keine Einschränkung) und `hall_allows_match(…, court_hall)`.
+- **Auflösung:** `AppConfig::allowed_hall_for(discipline, event_name, draw_name)`
+  und `hall_allows_match(…, court_hall)`.
+- **Konkurrenz und Standard-Halle (v0.9.497):** `DisciplineHallRule.event_name`
+  (BTP-Event des Draws, `BtpMatch.event_name`) erlaubt Regeln für eine ganze
+  Konkurrenz („HD-A") oder genau eine Stufe einer Konkurrenz („HD-A · Gruppe
+  A" — gleichnamige Gruppen anderer Konkurrenzen bleiben unberührt).
+  `discipline = "*"` (`config::STANDARD_HALLE`) ist die **Standard-Halle** für
+  jedes Spiel ohne eigene Regel. Vorrang: Stufe+Konkurrenz → Stufe (alte Regel
+  ohne Konkurrenz) → Konkurrenz → Disziplin → Standard → `None`. Die Liste der
+  Oberfläche baut `src/io/hallenRegeln.mjs` (`scripts/test-hallen-regeln.mjs`).
+  Mit Standard-Halle liefert die Kaskade für **jedes** Spiel `HallSource::Rule`:
+  Hallen-Vorverteilung (Auto) und Hand-/Aufruf-Halle treten dahinter zurück,
+  die Bindung sperrt auch TL-Zuweisungen in die andere Halle. Eine Halle, die
+  nicht unter den BTP-Locations steht, legt die Vergabe lahm — die Oberfläche
+  warnt.
 - **Erzwingung:** Auto-Vergabe filtert in `sync.rs` (Court-Pick-Closure) auf die
   erlaubte Halle; die manuelle Vergabe (`commands::assign_court`) liefert bei
   Verstoß einen **Hard-Block** (`Err`, Hinweistext). Beide nutzen dieselbe Regel.

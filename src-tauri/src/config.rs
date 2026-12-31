@@ -875,10 +875,27 @@ impl Default for AutoAssignConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DisciplineHallRule {
     pub discipline: String,
+    /// Konkurrenz (BTP-Event, z. B. „HD-A"): allein gesetzt = Regel für die
+    /// ganze Konkurrenz; zusammen mit `draw_name` = genau diese Stufe dieser
+    /// Konkurrenz („Gruppe A" gibt es in mehreren). Leer bei älteren Regeln.
+    #[serde(default)]
+    pub event_name: String,
     #[serde(default)]
     pub draw_name: String,
     pub hall: String,
 }
+
+/// `discipline`-Wert der **Standard-Halle**: gilt für jedes Spiel ohne
+/// eigene Regel. Regeln sind damit nur noch die Ausnahmen. Ältere Versionen
+/// kennen keine Disziplin „*" und übergehen die Regel.
+pub const STANDARD_HALLE: &str = "*";
+
+/// `draw_name`-Wert einer Regel für die **ganze Konkurrenz**. Warum nicht
+/// leer: Eine Version vor v0.9.497 kennt `event_name` nicht und läse eine
+/// Regel mit leerem `draw_name` als Regel für die ganze Disziplin — nach
+/// einem Kern-Rückweg lägen alle Spiele der Disziplin in dieser Halle. Mit
+/// „*" findet sie keine solche Stufe und übergeht die Regel.
+pub const GANZE_KONKURRENZ: &str = "*";
 
 /// Turnierlogo für den badhub-Liveticker. BTP liefert kein Logo (verifiziert),
 /// deshalb lädt es der Operator in den Einstellungen hoch; bts-light schickt es
@@ -1990,45 +2007,79 @@ pub struct TlPanelProfile {
 
 impl AppConfig {
     /// Erlaubte Halle (BTP-`Location`-Name) für ein Match anhand seiner
-    /// Disziplin (`Discipline::as_str()`) und Auslosung (`draw_name`).
-    /// `None` = keine Einschränkung (alle Hallen erlaubt). Ein Klassen-Override
-    /// (exakte `draw_name`-Regel) schlägt den Kategorie-Default.
-    pub fn allowed_hall_for(&self, discipline: &str, draw_name: &str) -> Option<&str> {
+    /// Disziplin (`Discipline::as_str()`), Konkurrenz (`event_name`) und
+    /// Auslosung (`draw_name`). `None` = keine Einschränkung. Vorrang vom
+    /// Engsten zum Weitesten: Stufe einer Konkurrenz → Stufe (ältere Regel
+    /// ohne Konkurrenz) → Konkurrenz → Disziplin → Standard-Halle.
+    pub fn allowed_hall_for(
+        &self,
+        discipline: &str,
+        event_name: &str,
+        draw_name: &str,
+    ) -> Option<&str> {
+        let gleich = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        let leer = |a: &str| a.trim().is_empty();
         let dn = draw_name.trim();
-        // 1) Klassen-Override: exakte Auslosung (draw_name) DERSELBEN Disziplin
-        //    gewinnt (gleicher draw_name in zwei Disziplinen wäre sonst mehrdeutig).
-        if !dn.is_empty() {
-            if let Some(r) = self.discipline_hall_rules.iter().find(|r| {
-                r.discipline == discipline
-                    && !r.draw_name.trim().is_empty()
-                    && r.draw_name.trim().eq_ignore_ascii_case(dn)
-                    && !r.hall.trim().is_empty()
-            }) {
-                return Some(r.hall.trim());
-            }
-        }
-        // 2) Kategorie-Default: Regel ohne draw_name für diese Disziplin.
-        self.discipline_hall_rules
-            .iter()
-            .find(|r| {
-                r.draw_name.trim().is_empty()
-                    && r.discipline == discipline
-                    && !r.hall.trim().is_empty()
-            })
-            .map(|r| r.hall.trim())
+        let ev = event_name.trim();
+        let finde = |f: &dyn Fn(&DisciplineHallRule) -> bool| {
+            self.discipline_hall_rules
+                .iter()
+                .find(|r| !leer(&r.hall) && f(r))
+                .map(|r| r.hall.trim())
+        };
+        // Gleicher draw_name in zwei Disziplinen wäre mehrdeutig: Stufe und
+        // Konkurrenz gelten nur in DERSELBEN Disziplin.
+        let ganz =
+            |r: &DisciplineHallRule| leer(&r.draw_name) || r.draw_name.trim() == GANZE_KONKURRENZ;
+        let stufe_mit_konkurrenz = |r: &DisciplineHallRule| {
+            r.discipline == discipline
+                && !ganz(r)
+                && gleich(&r.draw_name, dn)
+                && !leer(&r.event_name)
+                && gleich(&r.event_name, ev)
+        };
+        let stufe_alt = |r: &DisciplineHallRule| {
+            r.discipline == discipline
+                && !ganz(r)
+                && gleich(&r.draw_name, dn)
+                && leer(&r.event_name)
+        };
+        let konkurrenz = |r: &DisciplineHallRule| {
+            r.discipline == discipline
+                && ganz(r)
+                && !leer(&r.event_name)
+                && gleich(&r.event_name, ev)
+        };
+        let disziplin = |r: &DisciplineHallRule| {
+            r.discipline == discipline && leer(&r.draw_name) && leer(&r.event_name)
+        };
+        let standard = |r: &DisciplineHallRule| r.discipline == STANDARD_HALLE;
+        (!dn.is_empty() && !ev.is_empty())
+            .then(|| finde(&stufe_mit_konkurrenz))
+            .flatten()
+            .or_else(|| (!dn.is_empty()).then(|| finde(&stufe_alt)).flatten())
+            .or_else(|| (!ev.is_empty()).then(|| finde(&konkurrenz)).flatten())
+            .or_else(|| finde(&disziplin))
+            .or_else(|| finde(&standard))
     }
 
     /// Darf ein Match (Disziplin + Auslosung) auf ein Feld in `court_hall`
     /// (BTP-`Location`-Name, leer = keine Halle) vergeben werden? Ohne passende
     /// Regel: immer erlaubt.
-    pub fn hall_allows_match(&self, discipline: &str, draw_name: &str, court_hall: &str) -> bool {
+    pub fn hall_allows_match(
+        &self,
+        discipline: &str,
+        event_name: &str,
+        draw_name: &str,
+        court_hall: &str,
+    ) -> bool {
         // Sicherung: ohne ermittelbare Hallenzuordnung (Ein-Hallen-Turnier oder
         // Feld ohne Location) NICHT blocken — sonst würde eine versehentlich
         // mitgeschleppte Regel die Vergabe lahmlegen.
         if court_hall.trim().is_empty() {
             return true;
         }
-        match self.allowed_hall_for(discipline, draw_name) {
+        match self.allowed_hall_for(discipline, event_name, draw_name) {
             None => true,
             Some(allowed) => court_hall.trim().eq_ignore_ascii_case(allowed),
         }
@@ -3173,6 +3224,7 @@ mod tests {
 
     fn rule(disc: &str, draw: &str, hall: &str) -> DisciplineHallRule {
         DisciplineHallRule {
+            event_name: String::new(),
             discipline: disc.to_string(),
             draw_name: draw.to_string(),
             hall: hall.to_string(),
@@ -3182,8 +3234,8 @@ mod tests {
     #[test]
     fn no_rules_means_no_restriction() {
         let cfg = AppConfig::default();
-        assert_eq!(cfg.allowed_hall_for("mens_singles", "HE A"), None);
-        assert!(cfg.hall_allows_match("mens_singles", "HE A", "Halle 2"));
+        assert_eq!(cfg.allowed_hall_for("mens_singles", "", "HE A"), None);
+        assert!(cfg.hall_allows_match("mens_singles", "", "HE A", "Halle 2"));
     }
 
     #[test]
@@ -3193,13 +3245,13 @@ mod tests {
             ..AppConfig::default()
         };
         assert_eq!(
-            cfg.allowed_hall_for("mens_singles", "HE A"),
+            cfg.allowed_hall_for("mens_singles", "", "HE A"),
             Some("Halle 1")
         );
-        assert!(cfg.hall_allows_match("mens_singles", "HE A", "Halle 1"));
-        assert!(!cfg.hall_allows_match("mens_singles", "HE A", "Halle 2"));
+        assert!(cfg.hall_allows_match("mens_singles", "", "HE A", "Halle 1"));
+        assert!(!cfg.hall_allows_match("mens_singles", "", "HE A", "Halle 2"));
         // Andere Disziplin bleibt unbeschränkt.
-        assert!(cfg.hall_allows_match("womens_singles", "DE A", "Halle 2"));
+        assert!(cfg.hall_allows_match("womens_singles", "", "DE A", "Halle 2"));
     }
 
     #[test]
@@ -3212,10 +3264,10 @@ mod tests {
             ],
             ..AppConfig::default()
         };
-        assert!(cfg.hall_allows_match("mens_singles", "HE A", "Halle 1"));
-        assert!(!cfg.hall_allows_match("mens_singles", "HE A", "Halle 2"));
-        assert!(cfg.hall_allows_match("mens_singles", "HE C", "Halle 2"));
-        assert!(!cfg.hall_allows_match("mens_singles", "HE C", "Halle 1"));
+        assert!(cfg.hall_allows_match("mens_singles", "", "HE A", "Halle 1"));
+        assert!(!cfg.hall_allows_match("mens_singles", "", "HE A", "Halle 2"));
+        assert!(cfg.hall_allows_match("mens_singles", "", "HE C", "Halle 2"));
+        assert!(!cfg.hall_allows_match("mens_singles", "", "HE C", "Halle 1"));
     }
 
     #[test]
@@ -3224,7 +3276,7 @@ mod tests {
             discipline_hall_rules: vec![rule("mixed", "", "  Halle B ")],
             ..AppConfig::default()
         };
-        assert!(cfg.hall_allows_match("mixed", "MX A", "halle b"));
+        assert!(cfg.hall_allows_match("mixed", "", "MX A", "halle b"));
     }
 
     #[test]
@@ -3237,8 +3289,111 @@ mod tests {
             ],
             ..AppConfig::default()
         };
-        assert_eq!(cfg.allowed_hall_for("mens_singles", "A"), Some("Halle 1"));
-        assert_eq!(cfg.allowed_hall_for("womens_singles", "A"), Some("Halle 2"));
+        assert_eq!(
+            cfg.allowed_hall_for("mens_singles", "", "A"),
+            Some("Halle 1")
+        );
+        assert_eq!(
+            cfg.allowed_hall_for("womens_singles", "", "A"),
+            Some("Halle 2")
+        );
+    }
+
+    fn regel(disc: &str, event: &str, draw: &str, hall: &str) -> DisciplineHallRule {
+        DisciplineHallRule {
+            event_name: event.to_string(),
+            ..rule(disc, draw, hall)
+        }
+    }
+
+    #[test]
+    fn vorrang_stufe_konkurrenz_disziplin_standard() {
+        let cfg = AppConfig {
+            discipline_hall_rules: vec![
+                regel(STANDARD_HALLE, "", "", "Halle 1"),
+                regel("mens_doubles", "", "", "Halle 2"),
+                regel("mens_doubles", "HD-A", GANZE_KONKURRENZ, "Halle 3"),
+                regel("mens_doubles", "HD-A", "Gruppe A", "Halle 4"),
+            ],
+            ..AppConfig::default()
+        };
+        let h = |d, e, s| cfg.allowed_hall_for(d, e, s);
+        // Stufe der Konkurrenz schlägt alles.
+        assert_eq!(h("mens_doubles", "HD-A", "Gruppe A"), Some("Halle 4"));
+        // Gleichnamige Stufe einer ANDEREN Konkurrenz: nicht betroffen.
+        assert_eq!(h("mens_doubles", "HD-B", "Gruppe A"), Some("Halle 2"));
+        // Übrige Stufen der Konkurrenz: Konkurrenz-Regel.
+        assert_eq!(h("mens_doubles", "HD-A", "Gruppe B"), Some("Halle 3"));
+        // Disziplin ohne eigene Konkurrenz-Regel.
+        assert_eq!(h("mens_doubles", "HD-C", "Gruppe A"), Some("Halle 2"));
+        // Alles andere: Standard-Halle.
+        assert_eq!(h("mixed", "XD-A", "Gruppe A"), Some("Halle 1"));
+        assert_eq!(h("mixed", "", ""), Some("Halle 1"));
+        assert!(!cfg.hall_allows_match("mixed", "XD-A", "x", "Halle 2"));
+    }
+
+    #[test]
+    fn alte_stufen_regel_ohne_konkurrenz_gilt_weiter() {
+        let cfg = AppConfig {
+            discipline_hall_rules: vec![
+                rule("mens_doubles", "Gruppe A", "Halle 2"),
+                regel("mens_doubles", "HD-B", "Gruppe A", "Halle 3"),
+            ],
+            ..AppConfig::default()
+        };
+        assert_eq!(
+            cfg.allowed_hall_for("mens_doubles", "HD-A", "Gruppe A"),
+            Some("Halle 2")
+        );
+        // Die genauere Regel mit Konkurrenz gewinnt.
+        assert_eq!(
+            cfg.allowed_hall_for("mens_doubles", "HD-B", "gruppe a"),
+            Some("Halle 3")
+        );
+        // Ohne Standard bleibt ein Spiel ohne Regel frei.
+        assert_eq!(cfg.allowed_hall_for("mixed", "XD-A", "Gruppe A"), None);
+    }
+
+    #[test]
+    fn konkurrenz_regel_auch_mit_leerer_stufe() {
+        // So schreibt sie niemand (die Oberfläche setzt „*"), lesbar bleibt sie.
+        let cfg = AppConfig {
+            discipline_hall_rules: vec![regel("mens_doubles", "HD-A", "", "Halle 3")],
+            ..AppConfig::default()
+        };
+        assert_eq!(
+            cfg.allowed_hall_for("mens_doubles", "HD-A", "Gruppe A"),
+            Some("Halle 3")
+        );
+        assert_eq!(
+            cfg.allowed_hall_for("mens_doubles", "HD-B", "Gruppe A"),
+            None
+        );
+    }
+
+    #[test]
+    fn alte_version_uebergeht_konkurrenz_und_standard() {
+        // Vor v0.9.497 galt nur: Stufe (draw_name exakt) → Disziplin (draw_name
+        // leer). Konkurrenz- und Standard-Regeln dürfen dort nichts treffen.
+        let alt = |r: &DisciplineHallRule, disc: &str, draw: &str| {
+            r.discipline == disc
+                && (r.draw_name.trim().eq_ignore_ascii_case(draw) || r.draw_name.trim().is_empty())
+        };
+        let konk = regel("mens_doubles", "HD-A", GANZE_KONKURRENZ, "Halle 3");
+        let std = regel(STANDARD_HALLE, "", "", "Halle 1");
+        for draw in ["Gruppe A", "HD-A", "HD-B"] {
+            assert!(!alt(&konk, "mens_doubles", draw));
+            assert!(!alt(&std, "mens_doubles", draw));
+        }
+    }
+
+    #[test]
+    fn standard_ohne_halle_wirkt_nicht() {
+        let cfg = AppConfig {
+            discipline_hall_rules: vec![regel(STANDARD_HALLE, "", "", " ")],
+            ..AppConfig::default()
+        };
+        assert_eq!(cfg.allowed_hall_for("mixed", "", ""), None);
     }
 
     #[test]
@@ -3248,7 +3403,7 @@ mod tests {
             discipline_hall_rules: vec![rule("mens_singles", "", "Halle 1")],
             ..AppConfig::default()
         };
-        assert!(cfg.hall_allows_match("mens_singles", "HE A", ""));
+        assert!(cfg.hall_allows_match("mens_singles", "", "HE A", ""));
     }
 
     #[test]
@@ -3406,6 +3561,7 @@ mod tests {
                 announce_text_en: "Please go to the meeting point.".to_string(),
             },
             discipline_hall_rules: vec![DisciplineHallRule {
+                event_name: String::new(),
                 discipline: "mens_singles".to_string(),
                 draw_name: String::new(),
                 hall: "Halle A".to_string(),

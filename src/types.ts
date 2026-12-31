@@ -650,12 +650,14 @@ export interface MonitorDeviceInfo {
   hall: string | null;
 }
 
-/** Eine Disziplin/Klasse→Halle-Regel (Rust: config::DisciplineHallRule).
- *  `draw_name` leer = Kategorie-Default (alle Auslosungen der `discipline`);
- *  gesetzt = Override für genau diese Auslosung (z. B. „HE A"). `discipline` =
- *  snake_case-Schlüssel (`mens_singles` …). `hall` = BTP-Location-Name. */
+/** Eine Disziplin/Konkurrenz/Stufe→Halle-Regel (Rust: config::DisciplineHallRule).
+ *  `discipline` = snake_case-Schlüssel (`mens_singles` …) oder `"*"` =
+ *  Standard-Halle. `event_name` allein = ganze Konkurrenz („HD-A"); mit
+ *  `draw_name` = genau diese Stufe; beides leer = ganze Disziplin.
+ *  `hall` = BTP-Location-Name. */
 export interface DisciplineHallRule {
   discipline: string;
+  event_name?: string;
   draw_name: string;
   hall: string;
 }
@@ -663,6 +665,8 @@ export interface DisciplineHallRule {
 /** Eine Auslosung/Klasse des Turniers (Rust: commands::DrawInfo). */
 export interface DrawInfo {
   discipline: string;
+  /** Konkurrenz (BTP-Event); leer, wenn unbekannt. */
+  event_name: string;
   draw_name: string;
 }
 

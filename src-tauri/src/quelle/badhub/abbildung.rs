@@ -446,6 +446,7 @@ pub fn abbilden(stand: &TurnierStand, paket: &Paket) -> BtpSnapshot {
                 .cloned()
                 .unwrap_or_else(|| runde_ersatz(s, max_ko));
             matches.push(BtpMatch {
+                event_name: k.key.clone(),
                 id: spiel_id(k.nr, s.nr),
                 draw_id: k.nr,
                 planning_id: i64::from(s.nr),

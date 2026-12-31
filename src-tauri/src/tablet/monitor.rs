@@ -709,6 +709,7 @@ mod tests {
     fn build_monitor_state_traegt_die_setzung() {
         use crate::btp::model::{BtpMatch, MatchResult, MatchStatus, ScoringFormat};
         let m = BtpMatch {
+            event_name: String::new(),
             id: 7,
             draw_id: 1,
             planning_id: 0,

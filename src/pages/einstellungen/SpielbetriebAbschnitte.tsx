@@ -10,6 +10,17 @@ import type {
 } from "../../types";
 import { minutenAusFeld, zahlAusFeld } from "../../io/einstellungTeile.mjs";
 import {
+  aufteilen,
+  belegteWerte,
+  ersteFreie,
+  gleichStandard,
+  regelAusWert,
+  regelGruppen,
+  regelName,
+  regelWert,
+  zusammenfuegen,
+} from "../../io/hallenRegeln.mjs";
+import {
   Abschnitt,
   Field,
   Haken,
@@ -133,15 +144,6 @@ export function FeldvergabeAbschnitt({ config, onConfigSaved }: Props) {
 }
 
 // ── Disziplinen je Halle ───────────────────────────────────────────────
-const DISC_LABEL: Record<string, string> = {
-  mens_singles: "HE",
-  womens_singles: "DE",
-  mens_doubles: "HD",
-  womens_doubles: "DD",
-  mixed: "MX",
-};
-const disciplineLabel = (d: string) => DISC_LABEL[d] ?? d ?? "?";
-
 export function DisziplinenAbschnitt({
   config,
   onConfigSaved,
@@ -149,38 +151,33 @@ export function DisziplinenAbschnitt({
   draws,
 }: Props & { halls: string[]; draws: DrawInfo[] }) {
   const { lage, speichern } = useTeilSpeichern(onConfigSaved);
-  const f = useFormular(config, (c) => ({
-    regeln: (c.discipline_hall_rules ?? []) as DisciplineHallRule[],
-    ersetztAufruf: c.auto_assign?.rule_hall_replaces_call ?? false,
-  }));
+  const f = useFormular(config, (c) => {
+    const { standard, ausnahmen } = aufteilen(c.discipline_hall_rules ?? []);
+    return {
+      standard: standard as string,
+      regeln: ausnahmen as DisciplineHallRule[],
+      ersetztAufruf: c.auto_assign?.rule_hall_replaces_call ?? false,
+    };
+  });
   const regeln = f.werte.regeln;
+  const standard = f.werte.standard;
   const setRegeln = (r: DisciplineHallRule[]) => f.setze({ regeln: r });
 
   // Nur sichtbar bei ≥ 2 Hallen oder wenn schon Regeln bestehen. Die
   // Überschrift steht aber immer da, damit die Suche ein Ziel hat.
-  const sichtbar = halls.length >= 2 || regeln.length > 0;
+  const sichtbar = halls.length >= 2 || regeln.length > 0 || !!standard;
 
-  const categoriesPresent = [...new Set(draws.map((d) => d.discipline))];
-  const scopeOptions = [
-    ...categoriesPresent.map((d) => ({
-      value: `cat:${d}`,
-      label: `Alle ${disciplineLabel(d)}`,
-    })),
-    ...draws
-      .filter((d) => d.draw_name)
-      .map((d) => ({
-        value: `draw:${d.discipline}:${d.draw_name}`,
-        label: `${d.draw_name}`,
-      })),
-  ];
+  const gruppen = regelGruppen(draws);
+  const bekannt = new Set(gruppen.flatMap((g) => g.optionen.map((o) => o.wert)));
   const hallOptionsFor = (cur: string) =>
     cur && !halls.includes(cur) ? [...halls, cur] : halls;
+  const neueZeile = ersteFreie(gruppen, regeln);
 
   async function werteSpeichern() {
     const neu = await speichern([
       {
         abschnitt: "disziplinen_halle",
-        regeln,
+        regeln: zusammenfuegen(standard, regeln),
         ersetzt_aufruf: f.werte.ersetztAufruf,
       },
     ]);
@@ -199,94 +196,149 @@ export function DisziplinenAbschnitt({
       ) : (
         <>
           <p className="text-xs text-slate-500">
-            Lege fest, welche Disziplinen/Klassen in welcher Halle gespielt
-            werden. Spiele dürfen dann nur in ihre Halle vergeben werden —
-            manuell wie automatisch. „Alle HE" = Kategorie-Standard; eine
-            einzelne Klasse (z. B. „HE A") überschreibt ihn. Ohne Eintrag: keine
-            Einschränkung.
+            Lege fest, in welcher Halle gespielt wird. Spiele dürfen dann nur in
+            ihre Halle vergeben werden — manuell wie automatisch. Am
+            einfachsten: eine <strong>Standard-Halle</strong> für alles und
+            darunter nur die <strong>Ausnahmen</strong>. Es gilt immer die
+            genaueste Angabe: Stufe vor Konkurrenz vor Disziplin vor
+            Standard-Halle.
           </p>
           <div className="mt-1 flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-medium text-slate-700">Standard-Halle</span>
+              <select
+                value={standard}
+                onChange={(e) => f.setze({ standard: e.currentTarget.value })}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
+              >
+                <option value="">Keine – Spiele ohne Regel überall erlaubt</option>
+                {hallOptionsFor(standard).map((h) => (
+                  <option key={h} value={h}>
+                    {h}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="text-xs text-slate-500">
+              Gilt für jedes Spiel, für das unten keine Ausnahme steht. Jedes
+              Spiel ist dann fest an seine Halle gebunden: Die automatische
+              Hallen-Vorverteilung und Zuweisungen in eine andere Halle greifen
+              nicht mehr.
+            </p>
+            {standard && halls.length > 0 && !halls.includes(standard) && (
+              <p className="text-xs text-amber-700">
+                „{standard}“ kennt BTP nicht als Halle — so wird kein Spiel
+                vergeben. Bitte eine Halle aus der Liste wählen.
+              </p>
+            )}
+
+            <p className="mt-2 text-sm font-medium text-slate-700">
+              {standard ? "Ausnahmen" : "Regeln"}
+            </p>
             {regeln.length === 0 && (
-              <p className="text-xs text-slate-400">Noch keine Regel.</p>
+              <p className="text-xs text-slate-400">
+                {standard
+                  ? `Keine Ausnahme – alle Spiele in ${standard}.`
+                  : "Noch keine Regel."}
+              </p>
             )}
             {regeln.map((rule, i) => {
-              const scopeVal = rule.draw_name
-                ? `draw:${rule.discipline}:${rule.draw_name}`
-                : `cat:${rule.discipline}`;
-              const scopeKnown = scopeOptions.some((o) => o.value === scopeVal);
+              const wert = regelWert(rule);
+              const belegt = belegteWerte(regeln, i);
+              const doppelt = belegt.has(wert);
+              const ueberfluessig = gleichStandard(rule, standard);
               return (
-                <div key={`${scopeVal}-${i}`} className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={scopeVal}
-                    onChange={(e) => {
-                      const v = e.currentTarget.value;
-                      setRegeln(
-                        regeln.map((r, j) => {
-                          if (j !== i) return r;
-                          if (v.startsWith("cat:")) {
-                            return { ...r, discipline: v.slice(4), draw_name: "" };
-                          }
-                          const rest = v.slice(5); // nach "draw:"
-                          const sep = rest.indexOf(":");
-                          return {
-                            ...r,
-                            discipline: rest.slice(0, sep),
-                            draw_name: rest.slice(sep + 1),
-                          };
-                        }),
-                      );
-                    }}
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                  >
-                    {!scopeKnown && (
-                      <option value={scopeVal}>
-                        {rule.draw_name || disciplineLabel(rule.discipline)}
-                      </option>
-                    )}
-                    {scopeOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-slate-400">→</span>
-                  <select
-                    value={rule.hall}
-                    onChange={(e) => {
-                      const v = e.currentTarget.value;
-                      setRegeln(regeln.map((r, j) => (j === i ? { ...r, hall: v } : r)));
-                    }}
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
-                  >
-                    <option value="">Halle wählen …</option>
-                    {hallOptionsFor(rule.hall).map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setRegeln(regeln.filter((_, j) => j !== i))}
-                    title="Regel entfernen"
-                    className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100"
-                  >
-                    ✕
-                  </button>
+                <div key={i} className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={wert}
+                      onChange={(e) => {
+                        const neu = regelAusWert(e.currentTarget.value);
+                        setRegeln(regeln.map((r, j) => (j === i ? { ...r, ...neu } : r)));
+                      }}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                    >
+                      {!bekannt.has(wert) && (
+                        <option value={wert}>{regelName(rule)}</option>
+                      )}
+                      {gruppen.map((g) => (
+                        <optgroup key={g.disziplin} label={g.titel}>
+                          {g.optionen.map((o) => (
+                            <option
+                              key={o.wert}
+                              value={o.wert}
+                              disabled={belegt.has(o.wert)}
+                            >
+                              {"\u2003".repeat(o.ebene)}
+                              {o.label}
+                              {belegt.has(o.wert) ? " (schon vergeben)" : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <span className="text-slate-400">→</span>
+                    <select
+                      value={rule.hall}
+                      onChange={(e) => {
+                        const v = e.currentTarget.value;
+                        setRegeln(regeln.map((r, j) => (j === i ? { ...r, hall: v } : r)));
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                    >
+                      <option value="">Halle wählen …</option>
+                      {hallOptionsFor(rule.hall).map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setRegeln(regeln.filter((_, j) => j !== i))}
+                      title="Regel entfernen"
+                      className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  {doppelt && (
+                    <p className="text-xs text-amber-700">
+                      Diese Auswahl steht schon in einer anderen Zeile — nur die
+                      erste zählt.
+                    </p>
+                  )}
+                  {rule.hall && halls.length > 0 && !halls.includes(rule.hall) && (
+                    <p className="text-xs text-amber-700">
+                      „{rule.hall}“ kennt BTP nicht als Halle — diese Spiele
+                      werden so nicht vergeben.
+                    </p>
+                  )}
+                  {ueberfluessig && (
+                    <p className="text-xs text-slate-500">
+                      Gleich der Standard-Halle — diese Zeile ändert nichts.
+                    </p>
+                  )}
                 </div>
               );
             })}
             <button
               type="button"
-              onClick={() =>
-                setRegeln([
-                  ...regeln,
-                  { discipline: categoriesPresent[0] ?? "", draw_name: "", hall: "" },
-                ])
+              disabled={!neueZeile}
+              title={
+                neueZeile
+                  ? undefined
+                  : gruppen.length === 0
+                    ? "Erst mit BTP verbinden – dann stehen die Konkurrenzen zur Wahl."
+                    : "Für jede Auswahl steht schon eine Zeile."
               }
-              className="mt-1 inline-flex w-fit items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
+              onClick={() =>
+                neueZeile &&
+                setRegeln([...regeln, { ...regelAusWert(neueZeile), hall: "" }])
+              }
+              className="mt-1 inline-flex w-fit items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-50"
             >
-              + Regel hinzufügen
+              {standard ? "+ Ausnahme hinzufügen" : "+ Regel hinzufügen"}
             </button>
             <div className="mt-2 flex flex-col gap-1">
               <Haken
@@ -298,9 +350,9 @@ export function DisziplinenAbschnitt({
               <p className="pl-6 text-xs text-slate-500">
                 Für Turniere, in denen jede Disziplin fest in einer Halle
                 spielt: Die automatische Feldvergabe belegt dann ein Spiel mit
-                Regel direkt in seiner Halle. Ohne Häkchen muss jedes Spiel
-                vorher „in Vorbereitung“ für seine Halle gerufen werden. Wirkt
-                nur, wenn keine aktive Halle gesetzt ist.
+                Regel (oder Standard-Halle) direkt in seiner Halle. Ohne Häkchen
+                muss jedes Spiel vorher „in Vorbereitung“ für seine Halle
+                gerufen werden. Wirkt nur, wenn keine aktive Halle gesetzt ist.
               </p>
             </div>
             <SpeichernZeile

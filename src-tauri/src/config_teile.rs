@@ -286,12 +286,15 @@ impl ConfigTeil {
                 ersetzt_aufruf,
             } => {
                 cfg.auto_assign.rule_hall_replaces_call = ersetzt_aufruf;
-                // Nur vollständige Zeilen: eine Halle und Disziplin oder Auslosung.
+                // Nur vollständige Zeilen: eine Halle und Disziplin (oder
+                // Standard), Konkurrenz oder Auslosung.
                 cfg.discipline_hall_rules = regeln
                     .into_iter()
                     .filter(|r| {
                         !r.hall.trim().is_empty()
-                            && (!r.discipline.is_empty() || !r.draw_name.is_empty())
+                            && (!r.discipline.is_empty()
+                                || !r.event_name.is_empty()
+                                || !r.draw_name.is_empty())
                     })
                     .collect();
             }

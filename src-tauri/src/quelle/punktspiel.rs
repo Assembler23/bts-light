@@ -469,6 +469,7 @@ pub fn abbilden(paket: &Paket) -> BtpSnapshot {
                 }
             }
             matches.push(BtpMatch {
+                event_name: String::new(),
                 id: s.mid,
                 draw_id: s.mid,
                 planning_id: s.mid,

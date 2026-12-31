@@ -5169,6 +5169,7 @@ mod tests {
     /// Match id=42 auf Court 101 (OnCourt), zwei Einzel-Spieler.
     fn match_on_court() -> BtpMatch {
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,

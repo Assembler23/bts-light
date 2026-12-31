@@ -830,6 +830,7 @@ mod tests {
 
     fn sample_match(id: i64, status: MatchStatus, court: Option<&str>) -> BtpMatch {
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,

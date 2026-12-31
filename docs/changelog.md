@@ -6,6 +6,14 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
 
+## v0.9.497
+
+- **Disziplinen je Halle übersichtlicher** – die Auswahl ist nach Disziplin gegliedert und sagt, was gemeint ist:
+  „Alle HD – ganze Disziplin“, „HD-A – ganze Konkurrenz“ oder „HD-A · Gruppe A“ (genau diese Stufe; gleichnamige
+  Gruppen anderer Konkurrenzen bleiben unberührt). Schon vergebene Einträge sind ausgegraut.
+- **Standard-Halle** – neue Auswahl oben: Sie gilt für jedes Spiel ohne eigene Regel, darunter stehen nur noch die
+  Ausnahmen. Voreinstellung „Keine“, bestehende Regeln wirken unverändert.
+
 ## v0.9.496
 
 - **Ansage: OpenAI Realtime als Nachfolger** – OpenAI schaltet `gpt-4o-mini-tts` am 06.01.2027 ab. Neu in der

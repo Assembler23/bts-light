@@ -349,7 +349,8 @@ pub fn hall_for_match(
     called_hall: Option<&str>,
     auto_hall: Option<&str>,
 ) -> (String, HallSource) {
-    if let Some(hall) = config.allowed_hall_for(m.discipline.as_str(), &m.draw_name) {
+    if let Some(hall) = config.allowed_hall_for(m.discipline.as_str(), &m.event_name, &m.draw_name)
+    {
         return (canonical_hall(snap, hall), HallSource::Rule);
     }
     fn gesetzt(v: Option<&str>) -> Option<&str> {
@@ -762,7 +763,12 @@ pub fn check_assign(
     }
 
     let court_hall = snap.court_location_name(court.id);
-    if !config.hall_allows_match(m.discipline.as_str(), &m.draw_name, &court_hall) {
+    if !config.hall_allows_match(
+        m.discipline.as_str(),
+        &m.event_name,
+        &m.draw_name,
+        &court_hall,
+    ) {
         return Err(AssignError::HallNotAllowed);
     }
 
@@ -864,7 +870,12 @@ pub fn check_move_target(
     }
 
     let court_hall = snap.court_location_name(court.id);
-    if !config.hall_allows_match(m.discipline.as_str(), &m.draw_name, &court_hall) {
+    if !config.hall_allows_match(
+        m.discipline.as_str(),
+        &m.event_name,
+        &m.draw_name,
+        &court_hall,
+    ) {
         return Err(AssignError::HallNotAllowed);
     }
     Ok(())
@@ -924,6 +935,7 @@ mod tests {
 
     fn a_match(id: i64) -> BtpMatch {
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,
@@ -1282,6 +1294,7 @@ mod tests {
     fn assigning_against_the_hall_rule_is_rejected() {
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: String::new(),
             hall: "Halle A".to_string(),
@@ -1326,6 +1339,7 @@ mod tests {
         // sortenreine Turniere („Damen in Halle 2") vollständig ab.
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: String::new(),
             hall: "Halle A".to_string(),
@@ -1361,6 +1375,7 @@ mod tests {
         // genau wie bei der Vergabe selbst (`hall_allows_match`).
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: String::new(),
             hall: "Halle A".to_string(),
@@ -1495,6 +1510,7 @@ mod tests {
         // stünde dort und ginge nie los.
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: String::new(),
             hall: "Halle A".to_string(),
@@ -2406,6 +2422,7 @@ mod tests {
     fn moving_respects_the_hall_rule_and_locks() {
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: String::new(),
             hall: "Halle A".to_string(),
