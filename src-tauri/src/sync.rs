@@ -2298,7 +2298,12 @@ impl SyncEngine {
                 }
                 // Disziplin/Klasse→Halle-Regel: Match darf nur in seine erlaubte
                 // Halle (manuell wie automatisch). Ohne Regel: keine Einschränkung.
-                if !config.hall_allows_match(m.discipline.as_str(), &m.draw_name, &court_hall) {
+                if !config.hall_allows_match(
+                    m.discipline.as_str(),
+                    &m.event_name,
+                    &m.draw_name,
+                    &court_hall,
+                ) {
                     return false;
                 }
                 // Die aufgelöste Halle BINDET (Spec `hallen-vorverteilung`,
@@ -3782,6 +3787,7 @@ mod tests {
             entries: Vec::new(),
             officials: Vec::new(),
             matches: vec![BtpMatch {
+                event_name: String::new(),
                 display_order: None,
                 highlight: 0,
                 shuttles: 0,
@@ -3916,6 +3922,7 @@ mod tests {
     /// Match mit Status/Feld/Halle-unabhängig; Scheduled = spielbereit.
     fn ready_match(id: i64, num: i64) -> BtpMatch {
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,
@@ -4492,6 +4499,7 @@ mod tests {
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules
             .push(crate::config::DisciplineHallRule {
+                event_name: String::new(),
                 discipline: "mens_singles".to_string(),
                 draw_name: String::new(),
                 hall: "Halle B".to_string(),
@@ -5381,6 +5389,7 @@ mod tests {
 
     fn regel_he_in(halle: &str) -> crate::config::DisciplineHallRule {
         crate::config::DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".into(),
             draw_name: String::new(),
             hall: halle.into(),

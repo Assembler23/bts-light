@@ -86,7 +86,16 @@ export const ABSCHNITTE = [
     id: "section-disziplinen",
     view: "spielbetrieb",
     titel: "Disziplinen je Halle",
-    begriffe: ["Halle", "Klasse", "Regel", "ohne Vorbereitungs-Aufruf", "feste Halle"],
+    begriffe: [
+      "Halle",
+      "Klasse",
+      "Regel",
+      "ohne Vorbereitungs-Aufruf",
+      "feste Halle",
+      "Standard-Halle",
+      "Ausnahme",
+      "Konkurrenz",
+    ],
   },
   {
     id: "section-prognose",

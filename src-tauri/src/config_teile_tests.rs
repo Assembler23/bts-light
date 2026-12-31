@@ -484,6 +484,7 @@ fn betrieb_uebernehmen_holt_genau_den_betriebsteil() {
     geteilt
         .discipline_hall_rules
         .push(crate::config::DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".into(),
             draw_name: String::new(),
             hall: "A".into(),

@@ -139,6 +139,7 @@ mod tests {
     fn spiel(id: i64, entry1: i64, entry2: i64) -> crate::btp::model::BtpMatch {
         use crate::btp::model::{BtpMatch, Discipline, MatchResult, MatchStatus};
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,

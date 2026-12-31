@@ -2626,6 +2626,7 @@ mod tests {
 
     fn match_on_court(id: i64, court_id: i64) -> BtpMatch {
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,

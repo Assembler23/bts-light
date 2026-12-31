@@ -99,6 +99,11 @@ jobs:
       - name: TP-Datei-Wahl (JS)
         run: node scripts/test-tp-wahl.mjs
 
+      # Hallen-Regeln je Disziplin/Konkurrenz/Stufe + Standard-Halle:
+      # Auswahlliste, belegte Einträge, Drift gegen Rust STANDARD_HALLE.
+      - name: Hallen-Regeln (JS)
+        run: node scripts/test-hallen-regeln.mjs
+
       # BWF-Aufschlag-Positionierung des Tablets (Plan 12b) — reiner
       # Node-Test der sicherheitskritischen Positionslogik.
       - name: Tablet-Aufschlagpositionen (JS)

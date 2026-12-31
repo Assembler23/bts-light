@@ -52,6 +52,7 @@ fn player(name: &str) -> BtpPlayer {
 
 fn a_match(id: i64, match_num: i64, planned_time: i64) -> BtpMatch {
     BtpMatch {
+        event_name: String::new(),
         id,
         draw_id: 1,
         planning_id: id,

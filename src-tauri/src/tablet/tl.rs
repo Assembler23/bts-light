@@ -498,7 +498,12 @@ pub(crate) fn apply_state_action(
                         format!("Spiel {match_id} gibt es im aktuellen Turnierstand nicht."),
                     ));
                 };
-                if !config.hall_allows_match(m.discipline.as_str(), &m.draw_name, &feld_halle) {
+                if !config.hall_allows_match(
+                    m.discipline.as_str(),
+                    &m.event_name,
+                    &m.draw_name,
+                    &feld_halle,
+                ) {
                     return Err(TlResponse::err(
                         C::HallNotAllowed,
                         "Dieses Spiel darf nach den Hallen-Regeln nicht in diese Halle.",
@@ -6166,6 +6171,7 @@ mod tests {
 
     fn a_match(id: i64) -> BtpMatch {
         BtpMatch {
+            event_name: String::new(),
             id,
             draw_id: 1,
             planning_id: id,
@@ -9598,6 +9604,7 @@ mod tests {
         let mut cfg = AppConfig::default();
         for (draw, halle) in [("HE A", "Halle A"), ("HE B", "Halle B")] {
             cfg.discipline_hall_rules.push(DisciplineHallRule {
+                event_name: String::new(),
                 discipline: "mens_singles".to_string(),
                 draw_name: draw.to_string(),
                 hall: halle.to_string(),
@@ -9767,6 +9774,7 @@ mod tests {
         // entsprechend mehr Spiele im Zustand.
         for (draw, halle) in [("HE A", "Halle A"), ("HE B", "Halle B")] {
             cfg.discipline_hall_rules.push(DisciplineHallRule {
+                event_name: String::new(),
                 discipline: "mens_singles".to_string(),
                 draw_name: draw.to_string(),
                 hall: halle.to_string(),
@@ -12451,11 +12459,13 @@ mod tests {
         // gemeldet (`queue_truncated`) statt strukturell verhindert.
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: "HE A".to_string(),
             hall: "Halle A".to_string(),
         });
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: "HE B".to_string(),
             hall: "Halle B".to_string(),
@@ -12514,6 +12524,7 @@ mod tests {
         // Abschnitt „ohne Hallenzuordnung". Es verschwände lautlos.
         let mut cfg = AppConfig::default();
         cfg.discipline_hall_rules.push(DisciplineHallRule {
+            event_name: String::new(),
             discipline: "mens_singles".to_string(),
             draw_name: String::new(),
             hall: "halle b".to_string(), // klein getippt

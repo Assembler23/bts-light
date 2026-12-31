@@ -5895,6 +5895,7 @@ pub(crate) mod tests {
     /// ist die CourtID des Felds (`None` = kein Feld).
     pub(crate) fn match_on(id: i64, court: Option<i64>, status: MatchStatus) -> BtpMatch {
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,

@@ -6424,14 +6424,19 @@ pub async fn assign_court(
     if let Some(snap) = state.tablet.snapshot_clone() {
         if let Some(m) = snap.matches.iter().find(|m| m.id == match_id) {
             let court_hall = snap.court_location_name(court_id);
-            if !config.hall_allows_match(m.discipline.as_str(), &m.draw_name, &court_hall) {
+            if !config.hall_allows_match(
+                m.discipline.as_str(),
+                &m.event_name,
+                &m.draw_name,
+                &court_hall,
+            ) {
                 let what = if m.draw_name.trim().is_empty() {
                     m.discipline.as_str().to_string()
                 } else {
                     m.draw_name.trim().to_string()
                 };
                 let allowed = config
-                    .allowed_hall_for(m.discipline.as_str(), &m.draw_name)
+                    .allowed_hall_for(m.discipline.as_str(), &m.event_name, &m.draw_name)
                     .unwrap_or("");
                 let here = court_hall.trim();
                 return Err(format!(
@@ -6868,6 +6873,8 @@ pub fn preparation_candidates_for(
 pub struct DrawInfo {
     /// Disziplin als snake_case-Schlüssel (`mens_singles` …) = Kategorie.
     pub discipline: String,
+    /// Konkurrenz (BTP-Event, z. B. „HD-A"); leer, wenn unbekannt.
+    pub event_name: String,
     /// Name der Auslosung/Klasse (BTP `draw_name`, z. B. „HE A").
     pub draw_name: String,
 }
@@ -6879,22 +6886,26 @@ pub fn tournament_draws(state: State<'_, AppState>) -> Vec<DrawInfo> {
     let Some(snapshot) = state.tablet.snapshot_clone() else {
         return Vec::new();
     };
-    let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut seen: std::collections::HashSet<(String, String, String)> =
+        std::collections::HashSet::new();
     let mut out: Vec<DrawInfo> = Vec::new();
     for m in &snapshot.matches {
         let disc = m.discipline.as_str().to_string();
+        let event = m.event_name.trim().to_string();
         let draw = m.draw_name.trim().to_string();
-        if seen.insert((disc.clone(), draw.clone())) {
+        if seen.insert((disc.clone(), event.clone(), draw.clone())) {
             out.push(DrawInfo {
                 discipline: disc,
+                event_name: event,
                 draw_name: draw,
             });
         }
     }
-    // Stabil nach Disziplin, dann Auslosung sortieren.
+    // Stabil nach Disziplin, Konkurrenz, Auslosung sortieren.
     out.sort_by(|a, b| {
         a.discipline
             .cmp(&b.discipline)
+            .then(a.event_name.cmp(&b.event_name))
             .then(a.draw_name.cmp(&b.draw_name))
     });
     out

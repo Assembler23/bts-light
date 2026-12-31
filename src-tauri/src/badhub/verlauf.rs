@@ -399,6 +399,7 @@ mod tests {
             }
         };
         BtpMatch {
+            event_name: String::new(),
             display_order: None,
             highlight: 0,
             shuttles: 0,
