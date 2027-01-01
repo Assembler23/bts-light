@@ -200,6 +200,7 @@ export function AnnouncePage({
         gong: announce.gong,
         nameOverrides: announce.name_overrides,
         nameOverridesEnabled: announce.name_overrides_enabled,
+        hallNennen: announce.announce_hall_name !== false,
         azure: azureOption(azureTts),
       },
     );
@@ -321,6 +322,7 @@ export function AnnouncePage({
               gong: announce.gong,
               nameOverrides: announce.name_overrides,
               nameOverridesEnabled: announce.name_overrides_enabled,
+              hallNennen: announce.announce_hall_name !== false,
               azure: azureOption(azureTts),
             },
           )

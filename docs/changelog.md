@@ -6,6 +6,13 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
 
+## v0.9.498
+
+- **Ansage: Halle abschaltbar** – neues Häkchen **Halle in der Ansage nennen** auf der Seite Ansagen
+  (voreingestellt an). Aus, fällt „Bitte in Halle 2.“ beim Aufruf in die Vorbereitung weg, und der
+  Meetingpoint-Nachruf sagt nur „Bitte zum Meetingpoint.“ Gedacht für zwei Hallen mit fest verteilten
+  Disziplinen. Gilt je PC, also an jedem Ansage-PC einzeln setzen.
+
 ## v0.9.497
 
 - **Disziplinen je Halle übersichtlicher** – die Auswahl ist nach Disziplin gegliedert und sagt, was gemeint ist:

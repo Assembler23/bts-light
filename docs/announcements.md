@@ -644,6 +644,7 @@ dem Turnier einmal die Test-Ansage drücken.
 | `announce_hall` | Mehr-Hallen: nur Spiele dieser Halle (BTP-Location-Name) ansagen; leer = alle (Default). Am Master filtert die Zustellung der Aufträge (`announce_jobs_since`), am LAN-Slave der `MatchAnnouncer` neue Feldbelegungen auf `court.location`. Siehe [multi-hall.md](multi-hall.md). |
 | `saved_announcements` | Gespeicherte Ansage-Blöcke (wiederkehrende Freitext-Ansagen), Liste `string` (Default leer). |
 | `announce_scorekeeper` | Zähltafelbedienung mit ansagen? Default `true`. An = angesagt wird, **was am Feld steht** (zugewiesene Bedienung *oder* pro-Feld-Hinweis), aus = nie. Löst die feste Regel aus ADR 0007 ab ([ADR 0040](adr/0040-ansage-besetzung-einstellbar.md)). |
+| `announce_hall_name` | Halle im Vorbereitungs-Aufruf („Bitte in Halle 2.") und im Meetingpoint-Nachruf nennen? Default `true` (seit v0.9.498). Gilt je Gerät wie `announce_umpire`, wird nicht vom Master geerbt. Wirkt im Aufruf-Baukasten (`preparePreparationAnnouncement`/`prepareMeetingpointMissing`, Option `hallNennen`), also für PC, Cloud-Slave und die Ansage-Seiten, die der PC vertont. |
 | `announce_umpire` | Schiedsrichter/Aufschlagrichter in der Feld-Ansage nennen? Default `true`. Die eigenen Knöpfe „SR/AR ansagen" und „Bedienung nachrufen" bleiben unberührt. |
 | `page_audio` | „Audio für Ansage-Seiten erzeugen": Der PC vertont Ansagen für die Browser-Seite `/ansage`, unabhängig von `enabled`. Default `false`. Siehe [Ansage-Seite im Browser](#ansage-seite-im-browser-seit-v09311). |
 
@@ -794,7 +795,8 @@ angesagt. Der Knopf „Ansage" neben dem Aufruf im Vorbereitungs-Tab
 wiederholt sie ([preparation.md](preparation.md)). Format:
 
 > Gong → **„In Vorbereitung."** → Disziplin → Paarung („… gegen …") →
-> **„Bitte in *Halle X*."** (entfällt bei Ein-Hallen-Turnieren) →
+> **„Bitte in *Halle X*."** (entfällt bei Ein-Hallen-Turnieren und wenn
+> „Halle in der Ansage nennen" aus ist, seit v0.9.498) →
 > **„Schiedsrichter: *Name*. Aufschlagrichter: *Name*."** (seit v0.9.360,
 > siehe unten) → Meetingpoint-Zusatz (nur bei eingeschaltetem Meetingpoint,
 > Standard „Bitte zum Meetingpoint gehen.", siehe [meetingpoint.md](meetingpoint.md))

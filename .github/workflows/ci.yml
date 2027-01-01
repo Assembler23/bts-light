@@ -88,6 +88,8 @@ jobs:
       # Satzbau, Besetzungs-Schalter, Nachrufe ohne Namen.
       - name: Besetzung im Aufruf (JS)
         run: node scripts/test-vorbereitung-besetzung.mjs
+      - name: Halle in der Ansage (JS)
+        run: node scripts/test-ansage-halle.mjs
 
       # Ansage-Aufträge am Cloud-Slave (Spec ansage-ferne-halle): Cursor,
       # Bestandsaufnahme, Warten auf ein noch unbekanntes Spiel.

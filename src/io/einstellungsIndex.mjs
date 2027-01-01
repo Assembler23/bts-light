@@ -156,7 +156,7 @@ export const ABSCHNITTE = [
     id: "section-ansagen",
     view: "announce",
     titel: "Ansagen",
-    begriffe: ["Sprachansagen", "Ansagen aktivieren", "Gong", "Stimme"],
+    begriffe: ["Sprachansagen", "Ansagen aktivieren", "Gong", "Stimme", "Halle nennen"],
   },
   {
     id: "section-schiedsrichter",

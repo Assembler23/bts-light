@@ -88,6 +88,7 @@ function defaultConfig(): AppConfig {
       share_corrections: false,
       announce_scorekeeper: true,
       announce_umpire: true,
+      announce_hall_name: true,
       page_audio: false,
       legacy_output: false,
       output_device: "",

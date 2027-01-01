@@ -143,6 +143,12 @@ pub struct AnnounceConfig {
     /// Der eigene Knopf „SR/AR ansagen" bleibt unberührt — wer ihn drückt,
     /// will genau diese Ansage.
     pub announce_umpire: bool,
+    /// Halle im Vorbereitungs-Aufruf nennen („Bitte in Halle 2.") und im
+    /// Meetingpoint-Nachruf („Bitte zum Meetingpoint in Halle 2.")? Default
+    /// an. Aus, wenn die Disziplinen ohnehin auf die Hallen verteilt sind und
+    /// jeder weiß, wohin. Gilt je PC wie die anderen Ansage-Schalter; die
+    /// Feldansage nennt ohnehin keine Halle.
+    pub announce_hall_name: bool,
     /// „Audio für Ansage-Seiten erzeugen" (Spec `ansage-im-browser`): Der
     /// Turnier-PC vertont Ansagen für die Browser-Seite `/ansage`. Bewusst
     /// **getrennt** von `enabled` (= am PC selbst abspielen): Der PC kann im
@@ -203,6 +209,7 @@ impl Default for AnnounceConfig {
             // still dazu — sie hören ab dem Update mehr, nicht weniger.
             announce_scorekeeper: true,
             announce_umpire: true,
+            announce_hall_name: true,
             page_audio: false,
             legacy_output: false,
             output_device: String::new(),
@@ -3454,6 +3461,7 @@ mod tests {
                 share_corrections: true,
                 announce_scorekeeper: false,
                 announce_umpire: false,
+                announce_hall_name: false,
                 page_audio: true,
                 legacy_output: true,
                 output_device: "wasapi:{0.0.0.00000000}.{box}".to_string(),
@@ -3689,6 +3697,10 @@ mod tests {
         assert!(
             loaded.announce.announce_umpire,
             "fehlendes announce_umpire muss true sein"
+        );
+        assert!(
+            loaded.announce.announce_hall_name,
+            "fehlendes announce_hall_name muss true sein"
         );
         // Ansage-Seiten (Spec ansage-im-browser, Kriterium 15): Eine alte
         // Config lädt, und die Seiten-Vertonung bleibt aus — sie kostet

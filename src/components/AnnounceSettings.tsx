@@ -166,6 +166,8 @@ export function AnnounceSettings({
     a.announce_scorekeeper !== false,
   );
   const [annUmpire, setAnnUmpire] = useState(a.announce_umpire !== false);
+  // Fehlt in Configs vor v0.9.498 — dann „an", wie beim Laden im Kern.
+  const [annHallName, setAnnHallName] = useState(a.announce_hall_name !== false);
   const [annHall, setAnnHall] = useState(a.announce_hall ?? "");
   // Die Ansage-Halle ist das EINZIGE Feld dieser Form, das auch anderswo
   // gesetzt wird: vom Hallen-Wähler auf dem Dashboard und vom
@@ -388,6 +390,7 @@ export function AnnounceSettings({
         share_corrections: annShare,
         announce_scorekeeper: annScorekeeper,
         announce_umpire: annUmpire,
+        announce_hall_name: annHallName,
         announce_hall: annHall.trim(),
         // Diese Form verwaltet die Blöcke nicht – aktuellen Stand bewahren
         // (sonst würde ein paralleler Block-Speichervorgang überschrieben).
@@ -641,6 +644,25 @@ export function AnnounceSettings({
           onChange={(e) => setAnnUmpire(e.currentTarget.checked)}
         />
         Schiedsrichter mit ansagen
+      </label>
+      {/* Halle im Aufruf: „Bitte in Halle 2." beim Vorbereitungs-Aufruf und
+          „… zum Meetingpoint in Halle 2." beim Nachruf. Die Feldansage nennt
+          ohnehin keine Halle. */}
+      <label className="flex items-start gap-2 text-sm text-slate-600">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={annHallName}
+          onChange={(e) => setAnnHallName(e.currentTarget.checked)}
+        />
+        <span>
+          Halle in der Ansage nennen
+          <span className="block text-xs text-slate-500">
+            „Bitte in Halle 2." beim Aufruf in die Vorbereitung und beim
+            Meetingpoint-Nachruf. Ausschalten, wenn die Disziplinen ohnehin
+            auf die Hallen verteilt sind. Gilt für diesen PC.
+          </span>
+        </span>
       </label>
 
       {/* Test */}

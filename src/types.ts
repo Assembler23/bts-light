@@ -137,6 +137,8 @@ export interface AnnounceConfig {
   /** Schiedsrichter/Aufschlagrichter in der Feldansage nennen? Default an.
    *  Der eigene Knopf „SR/AR ansagen" bleibt davon unberührt. */
   announce_umpire: boolean;
+  /** Halle im Vorbereitungs-/Meetingpoint-Aufruf nennen (Default an). */
+  announce_hall_name: boolean;
   /** „Audio für Ansage-Seiten erzeugen" (Spec ansage-im-browser): Der PC
    *  vertont Ansagen für die Browser-Seite `/ansage` — unabhängig davon, ob
    *  er selbst spricht (`enabled`). Standard aus. */
