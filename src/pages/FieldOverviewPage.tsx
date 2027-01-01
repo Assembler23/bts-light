@@ -433,8 +433,6 @@ export function FieldOverviewPage({
   }
 
   // Disziplin/Klasse→Halle: erlaubte Halle eines Matches (oder null = frei).
-  // Spiegelt die Backend-Regel (config::AppConfig::allowed_hall_for): exakte
-  // Auslosung (draw_name) schlägt den Kategorie-Default.
   // Halle aus „Disziplinen je Halle": kommt fertig aus dem Kern
   // (`rule_hall`, gleiche Vorrangfolge wie die Vergabe). Bis v0.9.497 stand
   // hier ein Nachbau der Regeln, der Standard-Halle und Konkurrenz-Regeln
@@ -451,7 +449,12 @@ export function FieldOverviewPage({
   ): boolean {
     const allowed = allowedHallForMatch(m);
     if (!allowed) return true;
-    return (c.location || "").trim().toLowerCase() === allowed.toLowerCase();
+    // Feld ohne Halle (Ein-Hallen-Turnier, Feld ohne Spielort): wie im Kern
+    // (`hall_allows_match`) erlaubt. Sonst sperrte eine Standard-Halle jedes
+    // Feld eines Ein-Hallen-Turniers, obwohl der Kern die Vergabe annähme.
+    const ort = (c.location || "").trim().toLowerCase();
+    if (!ort) return true;
+    return ort === allowed.toLowerCase();
   }
 
   // Ein Match (per Klick-Auswahl oder Drag&Drop) einem freien Feld zuweisen.
