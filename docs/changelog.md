@@ -12,6 +12,11 @@ erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
   (voreingestellt an). Aus, fällt „Bitte in Halle 2.“ beim Aufruf in die Vorbereitung weg, und der
   Meetingpoint-Nachruf sagt nur „Bitte zum Meetingpoint.“ Gedacht für zwei Hallen mit fest verteilten
   Disziplinen. Gilt je PC, also an jedem Ansage-PC einzeln setzen.
+- **Felderübersicht: Spalte „Halle“ zeigt den Spielort aus BTP** – in der Tabelle „Nicht zugewiesene Spiele“ stand
+  bisher nur die Halle aus „Disziplinen je Halle“; Spiele, deren Spielort in BTP gesetzt ist, zeigten „—“, obwohl die
+  Feldvergabe sie richtig in ihre Halle legt. Jetzt steht dort dieselbe Halle, die auch die Vergabe benutzt. Dazu
+  behoben: Die Vorab-Prüfung beim Ziehen auf ein Feld kannte Standard-Halle und Konkurrenz-Regeln aus v0.9.497 noch
+  nicht (der Kern wies falsche Felder trotzdem ab).
 
 ## v0.9.497
 

@@ -6642,6 +6642,11 @@ pub struct PreparationCandidate {
     /// Hallen-Abschnitte in der Vorbereitungs-Liste (Spec
     /// `spielliste-manuelle-reihenfolge`).
     pub hall: String,
+    /// Halle aus „Disziplinen je Halle" (leer = keine Regel), nach derselben
+    /// Vorrangfolge wie die Vergabe (`AppConfig::allowed_hall_for`). Nur sie
+    /// bindet auch die Vergabe von Hand; die Felderübersicht prüft damit vorab,
+    /// statt die Regeln im Frontend nachzubauen.
+    pub rule_hall: String,
     /// Steht dieses Spiel gerade im manuellen Präfix seiner Halle?
     pub manual: bool,
     /// Meetingpoint-Stand (Spec `meetingpoint-spielbereit`) — nur an
@@ -6844,6 +6849,10 @@ pub fn preparation_candidates_for(
                 meetingpoint: mp_stand.get(&m.id).cloned(),
                 excluded: tablet.auto_assign_excluded(m.id),
                 hall,
+                rule_hall: cfg
+                    .allowed_hall_for(m.discipline.as_str(), &m.event_name, &m.draw_name)
+                    .map(|h| crate::tablet::assign::canonical_hall(&snapshot, h))
+                    .unwrap_or_default(),
                 manual,
                 sr,
                 ar,

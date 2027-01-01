@@ -61,7 +61,6 @@ import type {
   AzureTtsConfig,
   CallTimerConfig,
   CourtOverview,
-  DisciplineHallRule,
   FinishedMatchRow,
   MatchTimeline,
   HallColorsView,
@@ -101,7 +100,6 @@ export function FieldOverviewPage({
   callTimer,
   announce,
   azureTts,
-  disciplineHallRules,
   manageScorekeepers,
   hallLayouts,
   unlimitedCalls,
@@ -117,9 +115,6 @@ export function FieldOverviewPage({
    *  Aufruf die schlichte Ansage ohne Stufenwort an — dieselbe Regel wie
    *  `unlimited_court_calls` in `tablet/tl.rs`. */
   unlimitedCalls: boolean;
-  /** Disziplin/Klasse→Halle-Regeln (Mehr-Hallen): nicht erlaubte Felder werden
-   *  ausgegraut; eine Vergabe dorthin wird abgewiesen (Backend erzwingt es). */
-  disciplineHallRules: DisciplineHallRule[];
   /** Zähltafelbediener-Warteschlange führen (ADR 0007, Config-Schalter). */
   manageScorekeepers: boolean;
   /** Raster-Anordnung je Halle (leer = Fließ-Darstellung), Host-Einstellung. */
@@ -440,28 +435,15 @@ export function FieldOverviewPage({
   // Disziplin/Klasse→Halle: erlaubte Halle eines Matches (oder null = frei).
   // Spiegelt die Backend-Regel (config::AppConfig::allowed_hall_for): exakte
   // Auslosung (draw_name) schlägt den Kategorie-Default.
+  // Halle aus „Disziplinen je Halle": kommt fertig aus dem Kern
+  // (`rule_hall`, gleiche Vorrangfolge wie die Vergabe). Bis v0.9.497 stand
+  // hier ein Nachbau der Regeln, der Standard-Halle und Konkurrenz-Regeln
+  // nicht kannte.
   function allowedHallForMatch(
     m: PreparationCandidate | undefined,
   ): string | null {
-    if (!m) return null;
-    const dn = (m.draw_name || "").trim().toLowerCase();
-    if (dn) {
-      const cls = disciplineHallRules.find(
-        (r) =>
-          r.discipline === m.discipline &&
-          r.draw_name.trim() !== "" &&
-          r.draw_name.trim().toLowerCase() === dn &&
-          r.hall.trim() !== "",
-      );
-      if (cls) return cls.hall.trim();
-    }
-    const cat = disciplineHallRules.find(
-      (r) =>
-        r.draw_name.trim() === "" &&
-        r.discipline === m.discipline &&
-        r.hall.trim() !== "",
-    );
-    return cat ? cat.hall.trim() : null;
+    const h = (m?.rule_hall ?? "").trim();
+    return h || null;
   }
   function courtAllowedFor(
     m: PreparationCandidate | undefined,
@@ -1137,7 +1119,10 @@ export function FieldOverviewPage({
               <tbody>
                 {assignable.map((m) => {
                   const active = selected === m.match_id;
-                  const hall = allowedHallForMatch(m);
+                  // Dieselbe Halle, die die Vergabe benutzt: Regel, von Hand,
+                  // BTP-Spielort, Aufruf oder Vorverteilung (ADR 0030). Nur
+                  // die Regel-Halle zeigte Spiele mit BTP-Spielort als „—".
+                  const hall = (m.hall || "").trim() || null;
                   return (
                     <tr
                       key={m.match_id}

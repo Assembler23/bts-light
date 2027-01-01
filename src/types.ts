@@ -1427,6 +1427,10 @@ export interface PreparationCandidate {
   /** In welche Halle das Spiel gehört (leer = unbekannt) — Grundlage des
    *  Hallen-Kürzels an der Spielzeile (ADR 0026). */
   hall: string;
+  /** Halle aus „Disziplinen je Halle" (leer = keine Regel), im Kern nach
+   *  derselben Vorrangfolge wie die Vergabe bestimmt. Bindet auch die
+   *  Vergabe von Hand. Fehlt bei älteren Kernen. */
+  rule_hall?: string;
   /** Steht dieses Spiel gerade im manuellen Präfix der (einen, globalen)
    *  Reihenfolge? */
   manual: boolean;
