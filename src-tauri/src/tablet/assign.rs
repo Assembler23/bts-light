@@ -390,7 +390,7 @@ pub fn hall_for_match(
 /// Hallenzuordnung" — es verschwände lautlos. Unbekannte Namen bleiben, wie
 /// sie sind (dann stimmt wenigstens die Anzeige mit der Konfiguration
 /// überein).
-fn canonical_hall(snap: &BtpSnapshot, name: &str) -> String {
+pub(crate) fn canonical_hall(snap: &BtpSnapshot, name: &str) -> String {
     let n = name.trim();
     snap.locations
         .iter()

@@ -88,6 +88,7 @@ function defaultConfig(): AppConfig {
       share_corrections: false,
       announce_scorekeeper: true,
       announce_umpire: true,
+      announce_hall_name: true,
       page_audio: false,
       legacy_output: false,
       output_device: "",
@@ -557,7 +558,6 @@ function App() {
             callTimer={config.call_timer}
             announce={config.announce}
             azureTts={config.azure_tts}
-            disciplineHallRules={config.discipline_hall_rules}
             manageScorekeepers={config.scorekeeper?.enabled ?? false}
             unlimitedCalls={(config.tl_web?.profiles ?? []).some(
               (p) => p.display?.unlimited_court_calls,

@@ -190,6 +190,12 @@ Welche Disziplin/Klasse in welcher Halle gespielt wird, ist einstellbar und
   Auslosungen = `tournament_draws`-Command). In der Spielübersicht
   (`FieldOverviewPage`) werden nicht erlaubte Felder fürs gewählte Spiel
   ausgegraut; ein Drop dorthin wird abgewiesen (Backend erzwingt es zusätzlich).
+  Die Regel-Halle kommt seit v0.9.498 fertig aus dem Kern
+  (`PreparationCandidate.rule_hall`, `allowed_hall_for`), das Frontend baut
+  die Regeln nicht mehr nach. Die Spalte **Halle** der Tabelle „Nicht
+  zugewiesene Spiele" zeigt die Halle der Kaskade (`PreparationCandidate.hall`:
+  Regel → Hand → BTP-Spielort → Aufruf → Vorverteilung), also auch den in BTP
+  gesetzten Spielort.
 
 Damit deckt **Turnier B** auch den Fall ab, dass Kategorie X fest in Halle A und
 andere in Halle B laufen (Felder gehen nur in ihre Halle).

@@ -656,6 +656,15 @@ anhören.
 <!-- pruef: "Ansage in Teilen vertonen (spart Zeichen)" in src/components/AnnounceSettings.tsx -->
 <!-- pruef: "teile: false" in src-tauri/src/config.rs -->
 
+Das Häkchen **Halle in der Ansage nennen** (seit v0.9.498, **voreingestellt
+an**) steuert das „Bitte in Halle 2." im Aufruf in die Vorbereitung und die
+Halle im Meetingpoint-Nachruf („Bitte zum Meetingpoint."). Bei zwei Hallen mit
+fest verteilten Disziplinen kann es aus; die Feldansage nennt ohnehin keine
+Halle. Es gilt je PC: in einem 2-Hallen-Turnier also an jedem Ansage-PC
+setzen, auch am Cloud-Slave.
+<!-- pruef: "Halle in der Ansage nennen" in src/components/AnnounceSettings.tsx -->
+<!-- pruef: "announce_hall_name: true" in src-tauri/src/config.rs -->
+
 Der Schalter wirkt **sofort**, ohne Neustart; eine laufende Ansage wird beim
 Ausschalten abgebrochen.
 

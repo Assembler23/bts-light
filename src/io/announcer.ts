@@ -102,6 +102,10 @@ export interface AnnounceOptions {
   nameOverrides?: NameOverride[];
   /** Aussprache-Korrekturen anwenden? Default true (Basis + Nutzer-Einträge). */
   nameOverridesEnabled?: boolean;
+  /** Halle im Aufruf nennen („Bitte in Halle 2.", „… zum Meetingpoint in
+   *  Halle 2.")? Fehlt das Feld, wird sie genannt. Aus, wenn die Disziplinen
+   *  ohnehin auf die Hallen verteilt sind und die Halle nur aufhält. */
+  hallNennen?: boolean;
   /** Hochwertige Azure-Ansage: ganze Ansage als SSML synthetisieren + abspielen.
    *  `synthesize(ssml)` liefert MP3 als Base64; wirft bei Fehler → Fallback auf
    *  Web Speech. Fehlt das Feld, läuft alles wie bisher (Web Speech). */
@@ -1237,7 +1241,7 @@ export function prepareMeetingpointMissing(
   const liste = (names || []).map((n) => n.trim()).filter(Boolean);
   if (liste.length === 0) return null;
   const enabled = opts.nameOverridesEnabled ?? true;
-  const h = (hall || "").trim();
+  const h = opts.hallNennen === false ? "" : (hall || "").trim();
   const z = (zusatz || "").trim();
   const ziel = z
     ? `${h ? (lang === "de" ? `Bitte in ${h}. ` : `Please report to ${h}. `) : ""}${z}`
@@ -1280,6 +1284,9 @@ export function preparePreparationAnnouncement(
   opts: AnnounceOptions = {},
 ): PreparedAnnouncement {
   const enabled = opts.nameOverridesEnabled ?? true;
+  // Schalter „Halle in der Ansage nennen": aus → Aufruf ohne „Bitte in …".
+  // Hier an der einen Stelle, durch die jeder Vorbereitungs-Aufruf läuft.
+  if (opts.hallNennen === false) input = { ...input, hall: undefined };
   let ssml: string | undefined;
   if (opts.azure) {
     const voice = voiceForDiscipline(
