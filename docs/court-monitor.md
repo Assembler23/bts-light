@@ -1261,7 +1261,10 @@ unter `/{ns}/info/combo/state`. Der Pfad liegt bewusst unter `/info/`, weil die
 Slave-Brücke nur `/info/*` durchreicht — so braucht weder der Turnier-PC noch
 der Slave-PC ein Update. Die Seite leitet ihren Basis-Pfad aus der eigenen
 Adresse ab. **Grenze:** Die Ausrichtung je Gerät (unten) kennt nur der
-Turnier-PC; über die Cloud stehen die Felder immer übereinander.
+Turnier-PC; über die Cloud stehen die Felder übereinander. Übergangslösung für
+einzelne Geräte: Geräte-ID (eine je Zeile) in
+`/opt/bts-relay/kombi-nebeneinander.txt` auf dem Server eintragen — wirkt beim
+nächsten Abruf, ohne Neustart.
 
 ### Ausrichtung je Gerät (seit v0.9.270)
 
