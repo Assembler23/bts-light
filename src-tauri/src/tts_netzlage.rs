@@ -18,12 +18,13 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-/// Harte Frist um die ganze Vertonung einer Ansage (vom Nutzer entschieden
-/// am 17.11.2026 nach der Windows-Messung, ADR 0105).
-pub const HARTE_FRIST: Duration = Duration::from_secs(4);
+/// Harte Frist um die ganze Vertonung einer Ansage (ADR 0105, Nachtrag
+/// 02.01.2027; vorher 4 s). Sie muss zwei Verbindungsaufbauten zu je
+/// `VERBINDUNGSFRIST` tragen und danach noch Zeit zum Vertonen lassen.
+pub const HARTE_FRIST: Duration = Duration::from_secs(8);
 
-/// Harte Frist für Gemini: Gemini braucht für eine Ansage oft länger als 4 s
-/// und fiele sonst auch bei gutem Internet ständig aus (vom Nutzer
+/// Harte Frist für Gemini (auch OpenRouter und OpenAI Realtime): Gemini
+/// braucht für eine Ansage oft lange und fiele sonst auch bei gutem Internet ständig aus (vom Nutzer
 /// entschieden am 17.11.2026). Halb so lang wie seine Anfragefrist von 20 s.
 pub const GEMINI_FRIST: Duration = Duration::from_secs(10);
 

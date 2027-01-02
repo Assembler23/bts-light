@@ -144,14 +144,14 @@ export function mitFrist(promise, ms, uhr = {}) {
 /**
  * Höchste Wartezeit auf die Cloud-Vertonung im Kern (Spec
  * `ansage-offline-stimme`, K10): harte Frist des Kerns
- * (`tts_netzlage::HARTE_FRIST`, 4 s) plus 0,5 s für den Rückweg. Danach
+ * (`tts_netzlage::HARTE_FRIST`, 8 s) plus 0,5 s für den Rückweg. Danach
  * spricht die Ersatzstimme, auch wenn der Kern nicht antwortet. Gemini:
  * {@link VERTONUNG_FRIST_GEMINI_MS}.
  */
-export const VERTONUNG_FRIST_MS = 4500;
+export const VERTONUNG_FRIST_MS = 8500;
 
 /**
- * Dasselbe für Gemini und OpenRouter: eigene harte Frist im Kern
+ * Dasselbe für Gemini, OpenRouter und OpenAI Realtime: eigene harte Frist im Kern
  * (`tts_netzlage::GEMINI_FRIST`, 10 s) plus 0,5 s.
  */
 export const VERTONUNG_FRIST_GEMINI_MS = 10500;
@@ -159,10 +159,12 @@ export const VERTONUNG_FRIST_GEMINI_MS = 10500;
 /**
  * Frist der Sicherung je Dienst-Art (`dienstArt` aus `sprachdienst.mjs`).
  * @param {string | undefined} art
+ * @param {string} [dienst] genauer Dienst-Wert: OpenAI Realtime hat im Kern die
+ *   lange Frist, der alte OpenAI-Weg (gleiche Art) die kurze.
  * @returns {number}
  */
-export function vertonungFristMs(art) {
-  return art === "gemini" || art === "openrouter"
+export function vertonungFristMs(art, dienst) {
+  return art === "gemini" || art === "openrouter" || dienst === "openai_realtime"
     ? VERTONUNG_FRIST_GEMINI_MS
     : VERTONUNG_FRIST_MS;
 }

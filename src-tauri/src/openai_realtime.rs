@@ -226,7 +226,7 @@ async fn einmal(url: &str, key: &str, voice: &str, t: &TtsText) -> Result<Empfan
         .headers_mut()
         .insert("User-Agent", "bts-light".parse().expect("fester Wert"));
     let (mut ws, _) = match tokio::time::timeout(
-        crate::tts_text::netz::VERBINDUNGSFRIST * 2,
+        crate::tts_text::netz::VERBINDUNGSFRIST,
         tokio_tungstenite::connect_async(anfrage),
     )
     .await

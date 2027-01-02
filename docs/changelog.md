@@ -5,6 +5,15 @@ werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
+## v0.9.500
+
+- **KI-Stimme fällt seltener aus** – bei wackligem Internet sprach oft die Windows-Stimme, obwohl der Sprachdienst
+  erreichbar war. bts-light wartet jetzt 3 statt 1,5 Sekunden auf die Verbindung und versucht es danach sofort noch
+  einmal. Bei einem echten Ausfall dauert es dafür vor der ersten Ansage bis zu 8 Sekunden; alle weiteren kommen
+  wie bisher sofort von der Windows-Stimme.
+- **OpenAI Realtime** – das Programmfenster brach eine Ansage nach 4,5 Sekunden ab, obwohl 10 erlaubt sind. Behoben.
+  Zur Erinnerung: Das alte OpenAI-Modell endet am 06.01.2027, danach unter Ansagen „OpenAI Realtime“ wählen.
+
 ## v0.9.499
 
 **Nur zwischen zwei Turnieren einspielen, und zwar auf Turnier-PC und Slave-PC.**

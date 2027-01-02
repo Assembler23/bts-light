@@ -1335,8 +1335,8 @@ export function playPrepared(
   azure?: Pick<NonNullable<AnnounceOptions["azure"]>, "synthesize" | "dienst">,
 ): Promise<void> {
   const synthesize = azure?.synthesize;
-  // Gemini hat im Kern eine längere harte Frist — die Sicherung folgt ihr.
-  const fristMs = vertonungFristMs(dienstArt(azure?.dienst));
+  // Gemini, OpenRouter und OpenAI Realtime haben im Kern eine längere harte Frist — die Sicherung folgt ihr.
+  const fristMs = vertonungFristMs(dienstArt(azure?.dienst), azure?.dienst);
   return enqueueAnnouncement(async () => {
     // Abgebrochen (Ansagen aus) → nach dem Gong nicht mehr weitersprechen.
     const gen = announceGen;

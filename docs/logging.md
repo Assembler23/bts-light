@@ -241,6 +241,8 @@ Ansagetext, nie mit Adresse oder Antwort des Dienstes:
 |---|---|
 | `Cloud-Stimme: Vertonung dienst=… weg=pc\|seite dauer_ms=… zeichen=… zeichen_neu=… ausgang=… klasse=…` | `ausgang`: `gelungen`, `cache` (ganz ohne Netz) oder das Kennwort des Fehlers (`verbindung`, `zeit`, `antwort`, `frist`, `gesperrt`, `http-5xx`, `drossel`, `zugang`, `http-4xx`, `inhalt` …). `klasse`: `netz`, `drossel`, `zugang`, `inhalt` oder `-`. `zeichen` = Länge der Ansage, `zeichen_neu` = davon neu bezahlt. |
 | `Cloud-Stimme: Ansage in Teilen gescheitert dienst=… kennwort=…` | Ein Teil scheiterte; bei Klasse `inhalt` folgt der Versuch mit der ganzen Ansage. |
+| `Cloud-Stimme: Verbindungsaufbau gescheitert, zweiter Versuch dienst=…` | Seit v0.9.500: Der erste Aufbau scheiterte. Folgt `ausgang="gelungen"`, hat der zweite geholfen. |
+| `Ansage-Ton: Windows-Stimme abschnitte=… zeichen=… dauer_ms=… ausgang=… neu_geoeffnet=…` | Seit v0.9.500: Die Ersatzstimme hat gesprochen. `gespielt` = bis zum Ende ausgegeben, sonst `abgebrochen`/`gescheitert`. |
 | `Cloud-Stimme: Dienst gesperrt, Hintergrundprüfung startet` | Ein Netz-Fehler hat den Merker gesetzt. |
 | `Cloud-Stimme: Dienst wieder erreichbar, Sperre aufgehoben dienst_host=…` | Die Prüfung erreichte den Host; die nächste Ansage geht wieder an die Cloud-Stimme. |
 | `Cloud-Stimme: kein Dienst mehr gesperrt, Prüfung endet` | Merker gelöscht oder nach 10 Minuten abgelaufen. |

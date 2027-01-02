@@ -51,7 +51,7 @@ Stille zwischen dem Ende des Gongs — ohne Gong: dem Auslösen — und dem erst
 | Fall | Zielwert |
 |---|---|
 | Ansage liegt vollständig vorab geladen bereit | ≤ 3 s, klingt wie immer |
-| Erste Ansage nach dem Ausfall, nicht vollständig bereit | ≤ 5 s, Offline-Stimme. Ausnahme: Hält die App beim Ausfall noch eine offene Verbindung zum Dienst, wartet diese eine Ansage die harte Frist (4 s) ab und danach die Rechenzeit der Offline-Stimme |
+| Erste Ansage nach dem Ausfall, nicht vollständig bereit | ≤ 8 s plus Rechenzeit, Offline-Stimme (seit v0.9.500; vorher ≤ 5 s, ADR 0105 Nachtrag 02.01.2027) |
 | Jede weitere Ansage während des Ausfalls | kein Netzversuch; nur noch Rechenzeit der Offline-Stimme. Ausnahme: höchstens einmal je 10 Minuten wartet eine Ansage erneut die harte Frist ab (Ablauf des Merkers, siehe unten) |
 | Netz wieder da | eine Ansage, die später als einen Prüftakt (15 s) nach der Rückkehr ausgelöst wird, kommt wieder von der Cloud-Stimme |
 
@@ -169,7 +169,7 @@ Fehler in der Prüfung die Cloud-Stimme nicht dauerhaft abschaltet. Bei einem la
 das: Nach jedem Ablauf versucht die nächste nicht vollständig gecachte Ansage einmal das Netz,
 wartet höchstens die harte Frist und setzt den Merker neu.
 
-Konstanten: harte Frist 4 s · Verbindungsfrist 1,5 s (beide nach E0 festgelegt) · Prüftakt 15 s ·
+Konstanten (seit v0.9.500, ADR 0105 Nachtrag 02.01.2027): harte Frist 8 s · Verbindungsfrist 3 s je Versuch, zwei Versuche · Prüftakt 15 s ·
 Höchstdauer des Merkers 10 Minuten (Ausgangswerte, am Bau von E1 zu prüfen).
 
 > **Ergebnis der Messung (17.11.2026):** Der Ausgangswert der harten Frist (2,5 s) hielt am
