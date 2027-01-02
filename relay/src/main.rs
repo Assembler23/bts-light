@@ -3867,13 +3867,19 @@ async fn monitor_auftrag(
         namespace.pending.insert(req_id, ack_tx);
         namespace.monitor_auftrag_offen.insert(req_id);
     }
-    let antwort = tokio::time::timeout(RESULT_TIMEOUT, ack_rx).await;
-    if let Some(namespace) = broker.namespaces.lock().await.get_mut(&ns) {
-        namespace.monitor_auftrag_offen.remove(&req_id);
-        namespace.pending.remove(&req_id);
-    }
-    match antwort {
-        Ok(Ok(r)) => (
+    // In einem eigenen Task: Bricht der Slave-PC die Anfrage ab, endet dieser
+    // Handler sofort. Der Platz muss trotzdem frei werden — sonst sperrten
+    // vier Abbrüche die Zuordnung bis zum Neustart.
+    let warten = tokio::spawn(async move {
+        let antwort = tokio::time::timeout(RESULT_TIMEOUT, ack_rx).await;
+        if let Some(namespace) = broker.namespaces.lock().await.get_mut(&ns) {
+            namespace.monitor_auftrag_offen.remove(&req_id);
+            namespace.pending.remove(&req_id);
+        }
+        antwort.ok().and_then(Result::ok)
+    });
+    match warten.await {
+        Ok(Some(r)) => (
             if r.ok {
                 StatusCode::OK
             } else {
@@ -13922,6 +13928,43 @@ mod tests {
             let map = broker.namespaces.lock().await;
             assert!(map[&ns].monitor_auftrag_offen.is_empty() && map[&ns].pending.is_empty());
         }
+    }
+
+    /// Bricht der Slave-PC ab, während der Turnier-PC noch prüft, wird der
+    /// Platz trotzdem frei.
+    #[tokio::test(start_paused = true)]
+    async fn abgebrochener_monitor_auftrag_gibt_seinen_platz_frei() {
+        let ns = test_ns();
+        let (broker, _host, _rx) = broker_mit_uebersicht(&ns).await;
+        {
+            let mut map = broker.namespaces.lock().await;
+            let n = map.get_mut(&ns).unwrap();
+            n.monitor_control.fern_auftraege = true;
+            n.monitor_seen.insert("pi-1".into(), now_ms());
+        }
+        let body = relay_proto::MonitorAuftragBody {
+            device: "pi-1".into(),
+            halle: "Halle 2".into(),
+            auftrag: relay_proto::MonitorAuftrag::Befehl {
+                kind: relay_proto::MonitorCommandKind::Reload,
+            },
+        };
+        let anfrage = tokio::spawn(monitor_auftrag(
+            State(broker.clone()),
+            Path(ns.clone()),
+            Json(body),
+        ));
+        while broker.namespaces.lock().await[&ns]
+            .monitor_auftrag_offen
+            .is_empty()
+        {
+            tokio::task::yield_now().await;
+        }
+        tokio::task::yield_now().await;
+        anfrage.abort();
+        tokio::time::sleep(RESULT_TIMEOUT + Duration::from_secs(1)).await;
+        let map = broker.namespaces.lock().await;
+        assert!(map[&ns].monitor_auftrag_offen.is_empty() && map[&ns].pending.is_empty());
     }
 
     async fn monitor_auftrag_kasten(

@@ -17,6 +17,30 @@ use crate::btp::model::BtpSnapshot;
 /// Obergrenze der Felder einer Kombi-Anzeige (wie in der Oberfläche).
 const MAX_KOMBI: usize = 3;
 
+/// So viele Geräte dürfen Zuweisung bzw. Befehl tragen, bevor ein Auftrag der
+/// fernen Halle kein **neues** mehr anlegt. Unter dem Deckel des Relays (256):
+/// Darüber lehnte er die ganze Monitor-Steuerung ab, und jede
+/// Cloud-Anzeige des Turniers stünde still. Geräte melden sich ohne
+/// Anmeldung — erfundene Kennungen könnten die Liste sonst füllen.
+const MAX_GERAETE: usize = 200;
+
+/// Kennung, wie Monitore sie selbst erzeugen (UUID, `pi-…`).
+fn kennung_gueltig(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Ist für dieses Gerät Platz? Bekannte Geräte lassen sich immer ändern.
+fn platz<T>(liste: &std::collections::HashMap<String, T>, id: &str) -> Result<(), String> {
+    if liste.contains_key(id) || liste.len() < MAX_GERAETE {
+        Ok(())
+    } else {
+        Err("Zu viele Monitore gespeichert – bitte am Turnier-PC alte entfernen.".to_string())
+    }
+}
+
 /// Darf die ferne Halle dieses Ziel setzen?
 ///
 /// Eine **Positivliste**: nur Anzeigen, die der Relay ausliefert und die zu
@@ -60,6 +84,9 @@ fn ziel_pruefen(ziel: &MonitorTarget, halle: &str, snap: &BtpSnapshot) -> Result
 /// Turnier-PC: Auftrag der fernen Halle prüfen und ausführen.
 pub fn ausfuehren(ctx: &ServerCtx, body: MonitorAuftragBody) -> Result<(), String> {
     let id = body.device;
+    if !kennung_gueltig(&id) {
+        return Err("Ungültige Geräte-ID.".to_string());
+    }
     // Der Relay prüft das schon; hier noch einmal, weil hier geschrieben wird
     // (R5-Analogie). Ein Gerät im eigenen Hallennetz gehört der Oberfläche
     // dieses PCs — auch wenn die Liste des Relays es als zugewiesen kennt.
@@ -76,6 +103,7 @@ pub fn ausfuehren(ctx: &ServerCtx, body: MonitorAuftragBody) -> Result<(), Strin
     }
     match body.auftrag {
         MonitorAuftrag::Befehl { kind } => {
+            platz(&ctx.tablet.monitor_commands(), &id)?;
             ctx.tablet.set_monitor_command(&id, kind);
             Ok(())
         }
@@ -89,7 +117,11 @@ pub fn ausfuehren(ctx: &ServerCtx, body: MonitorAuftragBody) -> Result<(), Strin
                     .snapshot_clone()
                     .ok_or("Der Turnier-PC hat noch kein Turnier geladen.")?;
                 ziel_pruefen(ziel, &body.halle, &snap)?;
+                platz(&monitor::read_assignments(&ctx.assignments_path), &id)?;
             }
+            // Eine Ausrichtung ohne Kombi wüchse unbemerkt in ihrer Datei.
+            let combo_vertical =
+                combo_vertical.filter(|_| matches!(target, Some(MonitorTarget::CourtCombo { .. })));
             monitor::zuweisung_setzen(&ctx.assignments_path, &id, target, combo_vertical).map_err(
                 |e| {
                     tracing::warn!("Monitor-Zuweisung der fernen Halle nicht gespeichert: {e}");
@@ -307,6 +339,47 @@ mod tests {
             c.tablet.monitor_commands()["pi-fern"].kind,
             MonitorCommandKind::Identify
         );
+    }
+
+    #[test]
+    fn erfundene_geraete_fuellen_die_listen_nicht() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let mut voll: std::collections::HashMap<String, MonitorTarget> = (0..MAX_GERAETE)
+            .map(|i| (format!("geist-{i}"), MonitorTarget::court(15)))
+            .collect();
+        monitor::write_assignments(&c.assignments_path, &voll).unwrap();
+        let feld = || Some(MonitorTarget::court(18));
+        assert!(zuweisen(&c, "pi-fern", "Halle 2", feld(), None)
+            .unwrap_err()
+            .contains("Zu viele"));
+        assert_eq!(monitor::read_assignments(&c.assignments_path), voll);
+        // Aufheben und das Ändern eines bekannten Geräts gehen weiter.
+        zuweisen(&c, "pi-fern", "Halle 2", None, Some(true)).unwrap();
+        assert!(!c.combo_dirs().vertikal_fuer("pi-fern"), "keine Kombi");
+        voll.remove("geist-0");
+        voll.insert("pi-fern".into(), MonitorTarget::court(15));
+        monitor::write_assignments(&c.assignments_path, &voll).unwrap();
+        zuweisen(&c, "pi-fern", "Halle 2", feld(), None).unwrap();
+
+        for i in 0..MAX_GERAETE {
+            c.tablet
+                .set_monitor_command(&format!("geist-{i}"), MonitorCommandKind::Reload);
+        }
+        let befehl = |device: &str| {
+            ausfuehren(
+                &c,
+                MonitorAuftragBody {
+                    device: device.into(),
+                    halle: "Halle 2".into(),
+                    auftrag: MonitorAuftrag::Befehl {
+                        kind: MonitorCommandKind::Identify,
+                    },
+                },
+            )
+        };
+        assert!(befehl("pi-fern").unwrap_err().contains("Zu viele"));
+        assert!(befehl("../x").unwrap_err().contains("Ungültige"));
     }
 
     #[test]

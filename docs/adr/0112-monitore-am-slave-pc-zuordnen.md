@@ -43,8 +43,15 @@ Turnier am 02.01.2027, zwei Hallen ohne gemeinsames Netz:
 - Der Slave-PC ist jetzt überall der einzige Weg seiner Halle und muss durchlaufen.
 - Das Update stellt beim ersten Start um. Ein Herkunftswechsel kostet ein noch nicht übertragenes
   Ergebnis — Update also zwischen zwei Turnieren einspielen.
-- **Zugang:** Wer den Kopplungs-Code kennt, kann Monitore der fernen Halle umstellen. Derselbe Code
-  erlaubt schon heute, als Tablet Ergebnisse zu melden; die genannte Halle ist eine Angabe des
-  Absenders und schützt vor Versehen, nicht vor Vorsatz.
+- **Zugang:** Der Kopplungs-Code steckt in jeder Cloud-Adresse eines Tablets oder Monitors. Wer
+  einen solchen Link kennt, kann jeden Monitor umstellen oder neu laden, der sich über die Cloud
+  meldet, und die Zuordnung durch Dauerfeuer blockieren (der Takt gilt je Turnier). Derselbe Code
+  erlaubt schon heute, als Tablet Ergebnisse zu melden — das wiegt schwerer. Die genannte Halle ist
+  eine Angabe des Absenders: Sie schützt vor Versehen, nicht vor Vorsatz.
+- **Deckel:** Geräte melden sich ohne Anmeldung, Kennungen lassen sich also erfinden. Ab 200
+  gespeicherten Geräten legt ein Auftrag der fernen Halle kein neues mehr an — sonst überschritte die
+  Steuerung den Deckel des Relays (256) und fiele für alle Cloud-Monitore aus.
+- **Mehrere ferne Hallen:** Ein Monitor ohne Feld trägt keine Halle und steht deshalb in der Liste
+  jeder fernen Halle. „Identifizieren" zeigt, welcher es ist.
 - Verträglich: Ein alter Turnier-PC meldet `fernAuftraege` nicht, der Relay antwortet sofort mit
   „bitte aktualisieren". Ein alter Relay antwortet 404, der Slave-PC erklärt es.
