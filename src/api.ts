@@ -31,6 +31,7 @@ import type {
   HallColorsView,
   HallLayoutConfig,
   ComboDirView,
+  MonitorAuftrag,
   MonitorDeviceInfo,
   MonitorTarget,
   NameOverride,
@@ -521,6 +522,17 @@ export const resolvePairingCode = (code: string): Promise<string> =>
  *  (Tablet-QR + Monitor-Link je Feld). Leer, wenn kein Cloud-Slave. */
 export const slaveDevices = (): Promise<SlaveDeviceInfo> =>
   invoke("slave_devices");
+
+/** Slave: Monitore, die sich über die Cloud melden (ADR 0112). */
+export const slaveMonitore = (): Promise<MonitorDeviceInfo[]> =>
+  invoke("slave_monitore");
+
+/** Slave: Monitor zuweisen oder fernbedienen. Der Turnier-PC prüft und
+ *  schreibt; lehnt er ab, kommt seine Begründung als Fehler zurück. */
+export const slaveMonitorAuftrag = (
+  deviceId: string,
+  auftrag: MonitorAuftrag,
+): Promise<void> => invoke("slave_monitor_auftrag", { deviceId, auftrag });
 
 /** Geteiltes Aussprache-Wörterbuch von badhub laden (offline: aus Cache). */
 export const fetchPronunciations = (): Promise<NameOverride[]> =>

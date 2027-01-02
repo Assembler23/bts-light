@@ -648,9 +648,9 @@ fn keep_host_managed_fields(mut incoming: AppConfig, current: &AppConfig) -> App
     // TLS abgeschaltet oder den Port verlegt hat, hätte es beim nächsten
     // Speichern einer beliebigen Einstellung stumm zurückgesetzt bekommen.
     incoming.tls = current.tls.clone();
-    // Dasselbe für die Transport-Bündelung (ADR 0048): eingeschaltet und
-    // beim nächsten Speichern stumm aus — die ferne Halle fiele mitten im
-    // Turnier auf die Direkt-Cloud-Adressen zurück.
+    // Dasselbe für die Transport-Bündelung (ADR 0048/0112): Sie schaltet nur
+    // der Teil „Global"; ein Speichern der ganzen Config darf sie nicht
+    // mitten im Turnier umstellen.
     incoming.slave_mux = current.slave_mux.clone();
     // Gesperrte Felder werden auf der Felderübersicht UND (seit v0.9.258) aus
     // der Turnierleitungs-Oberfläche gesetzt — der Assistent schickt seinen
@@ -8790,6 +8790,40 @@ pub async fn slave_devices(state: State<'_, AppState>) -> Result<SlaveDeviceInfo
     })
 }
 
+/// Kopplungs-Code und Halle eines Cloud-Slaves — sonst ein lesbarer Fehler.
+fn slave_kopplung(state: &State<'_, AppState>) -> Result<(String, String), String> {
+    let cfg = state.config.lock().expect("Config-Mutex nicht vergiftet");
+    let ns = cfg.master_namespace.trim().to_string();
+    if !cfg.slave_mode || !crate::tablet::relay_client::valid_relay_namespace(&ns) {
+        return Err("Dieser PC ist nicht als Slave mit dem Turnier-PC gekoppelt.".to_string());
+    }
+    Ok((ns, cfg.announce.announce_hall.trim().to_string()))
+}
+
+/// Slave: die Monitore, die sich über die Cloud melden (ADR 0112).
+#[tauri::command]
+pub async fn slave_monitore(state: State<'_, AppState>) -> Result<Vec<MonitorDeviceInfo>, String> {
+    let (ns, _) = slave_kopplung(&state)?;
+    crate::tablet::monitor_auftrag::geraete_holen(&ns).await
+}
+
+/// Slave: einen Monitor zuweisen oder fernbedienen. Der Turnier-PC prüft und
+/// schreibt; hier kommt nur sein Urteil zurück (ADR 0112).
+#[tauri::command]
+pub async fn slave_monitor_auftrag(
+    state: State<'_, AppState>,
+    device_id: String,
+    auftrag: relay_proto::MonitorAuftrag,
+) -> Result<(), String> {
+    let (ns, halle) = slave_kopplung(&state)?;
+    let body = relay_proto::MonitorAuftragBody {
+        device: device_id,
+        halle,
+        auftrag,
+    };
+    crate::tablet::monitor_auftrag::senden(&ns, &body).await
+}
+
 /// Ruft die ausgewählten Spiele „in Vorbereitung". `location_id` bindet den
 /// Aufruf an eine Halle (oder `None` bei einem hallenunabhängigen Aufruf).
 #[tauri::command]
@@ -9868,31 +9902,13 @@ pub fn assign_monitor(
     if device_id.is_empty() || device_id.len() > 64 {
         return Err("Ungültige Geräte-ID.".to_string());
     }
-    // Erst die Ausrichtung, dann die Zuweisung (ADR 0049). Zwei Dateien sind
-    // nie gemeinsam atomar — in der anderen Reihenfolge stünde der TV schon
-    // auf /combo, während der Store noch die alte Ausrichtung meldete.
-    //
-    // `None` heißt **unverändert**, nicht „übereinander": Der Dropdown-
-    // Schlüssel des Panels trägt die Ausrichtung nicht, ein erneutes Auswählen
-    // derselben Kombi-Option darf sie also nicht still zurücksetzen — und ein
-    // Wechsel auf ein Einzelfeld soll sie aufheben, nicht löschen.
-    if combo_vertical.is_some() {
-        let dir_path = monitor_combo_dir_path(&app);
-        let mut store = crate::tablet::monitor::read_combo_dirs(&dir_path);
-        store.apply_combo_dir(&device_id, combo_vertical);
-        crate::tablet::monitor::write_combo_dirs(&dir_path, &store).map_err(|e| e.to_string())?;
-    }
-    let path = monitor_assignments_path(&app);
-    let mut map = crate::tablet::monitor::read_assignments(&path);
-    match target {
-        Some(t) => {
-            map.insert(device_id, t);
-        }
-        None => {
-            map.remove(&device_id);
-        }
-    }
-    crate::tablet::monitor::write_assignments(&path, &map).map_err(|e| e.to_string())
+    crate::tablet::monitor::zuweisung_setzen(
+        &monitor_assignments_path(&app),
+        &device_id,
+        target,
+        combo_vertical,
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// Entfernt ein **offline** Monitor-Gerät aus der Liste: vergisst den
@@ -9915,6 +9931,7 @@ pub fn forget_monitor_device(
     }
     // Live-Eintrag vergessen.
     state.tablet.forget_monitor(&device_id);
+    let _sperre = crate::tablet::monitor::geraete_dateien_sperren();
     // Zuweisung (falls vorhanden) aus der v3-Datei entfernen.
     let path = monitor_assignments_path(&app);
     let mut map = crate::tablet::monitor::read_assignments(&path);
@@ -10934,15 +10951,15 @@ mod tests {
 
     #[test]
     fn keep_host_managed_fields_preserves_the_slave_mux() {
-        // ADR 0048: `slave_mux` wird von Hand in der `config.json` geschaltet,
-        // der Setup-Assistent kennt das Feld nicht. Ohne Schutz schickte er
-        // den serde-Default (aus) zurück — wer die Bündelung eingeschaltet
-        // hat, bekäme sie beim nächsten Speichern einer beliebigen Einstellung
-        // stumm abgeschaltet, und die ferne Halle fiele mitten im Turnier auf
-        // die Direkt-Cloud-Adressen zurück. Genau der Herkunftswechsel, der
-        // unbestätigte Ergebnisse kostet.
+        // Der Schalter reist nur im Teil „Global" (`config_teile`). Wer die
+        // ganze Config speichert, kennt ihn nicht und schickte die Vorgabe —
+        // mitten im Turnier wechselten die Geräte der fernen Halle ihre
+        // Adresse, und unbestätigte Ergebnisse gingen verloren.
         let current = AppConfig {
-            slave_mux: crate::config::SlaveMuxConfig { enabled: true },
+            slave_mux: crate::config::SlaveMuxConfig {
+                enabled: false,
+                ..Default::default()
+            },
             ..Default::default()
         };
 
@@ -10952,8 +10969,8 @@ mod tests {
         let merged = keep_host_managed_fields(from_ui, &current);
         assert_eq!(merged.badhub.url, "geändert", "Einstellung wird übernommen");
         assert!(
-            merged.slave_mux.enabled,
-            "eingeschaltete Bündelung darf nicht stumm ausgehen"
+            !merged.slave_mux.enabled,
+            "eine bewusst ausgeschaltete Bündelung darf nicht stumm angehen"
         );
     }
 

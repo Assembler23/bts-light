@@ -651,20 +651,37 @@ impl Default for TlsConfig {
 /// Transport-Bündelung der fernen Halle (Spec
 /// `docs/features/ferne-halle-transport-buendelung.md`, ADR 0048).
 ///
-/// **Opt-in, Vorgabe aus.** Anders als beim verschlüsselten Zugang ist hier
-/// echtes Turnierrisiko im Spiel: Eingeschaltet wird der Slave-PC zum
-/// alleinigen Weg der ganzen Halle — fällt er aus, sind alle Geräte
-/// gleichzeitig weg, während sie heute einzeln an der Cloud hängen.
+/// **Vorgabe an** (ADR 0112, bis v0.9.498: aus). Ohne sie zeigen die Felder
+/// der Feldwahl auf badhub.de, und die Kiosk-App lässt nur Adressen des
+/// PCs in der Halle zu — ein Tipp aufs Feld tat dort nichts (Turnier
+/// 02.01.2027). Der Preis bleibt: Der Slave-PC ist der alleinige Weg der
+/// ganzen Halle.
 ///
-/// Und die Umstellung ist ein **Herkunftswechsel**: Ein Tablet bewahrt sein
+/// Die Umstellung ist ein **Herkunftswechsel**: Ein Tablet bewahrt sein
 /// noch nicht bestätigtes Ergebnis unter der Adresse auf, unter der es
 /// erfasst wurde. Deshalb gehört das Umschalten **zwischen** zwei Turniere,
 /// nie in ein laufendes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SlaveMuxConfig {
     /// Geräte der fernen Halle über den Slave bündeln?
     pub enabled: bool,
+    /// Wurde die neue Vorgabe „an" schon übernommen? Bis v0.9.498 stand in
+    /// jeder gespeicherten Datei `enabled: false`, ohne dass es jemand gewählt
+    /// hätte. `load_from` stellt solche Dateien einmal um; danach gilt die
+    /// Wahl aus den Einstellungen. Das feldweise Default (`false`) ist
+    /// Absicht: Es kennzeichnet genau die alten Dateien.
+    #[serde(default)]
+    pub vorgabe_uebernommen: bool,
+}
+
+impl Default for SlaveMuxConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            vorgabe_uebernommen: true,
+        }
+    }
 }
 
 /// Automatische Hallen-Vorverteilung (Spec
@@ -2319,6 +2336,11 @@ impl AppConfig {
                 // Abgeschaltete Sprachdienst-Werte auf den Nachfolger heben,
                 // damit Auswahl im Frontend und Kern denselben Dienst zeigen.
                 cfg.azure_tts.dienst = dienst_normalisiert(&cfg.azure_tts.dienst).to_string();
+                // Slave-PC trägt die Geräte seiner Halle: alte Vorgabe „aus"
+                // einmalig auf „an" heben (siehe `SlaveMuxConfig`).
+                if !cfg.slave_mux.vorgabe_uebernommen {
+                    cfg.slave_mux = SlaveMuxConfig::default();
+                }
                 // Produktiv- oder Testsystem? Die Push-URL ist die einzige
                 // Wahrheit; Cloud-Relay und Diagnose-Logs haben keinen
                 // Config-Zugriff und lesen den daraus gesetzten
@@ -2347,6 +2369,41 @@ impl AppConfig {
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, json).map_err(ConfigError::Write)?;
         std::fs::rename(&tmp, path).map_err(ConfigError::Write)
+    }
+}
+
+#[cfg(test)]
+mod slave_mux_tests {
+    use super::*;
+
+    fn geladen(slave_mux: Option<serde_json::Value>) -> AppConfig {
+        let dir = tempfile::tempdir().unwrap();
+        let datei = dir.path().join("config.json");
+        let mut v = serde_json::to_value(AppConfig::default()).unwrap();
+        match slave_mux {
+            Some(m) => v["slave_mux"] = m,
+            None => {
+                v.as_object_mut().unwrap().remove("slave_mux");
+            }
+        }
+        std::fs::write(&datei, v.to_string()).unwrap();
+        AppConfig::load_from(&datei).unwrap()
+    }
+
+    #[test]
+    fn alte_vorgabe_aus_wird_einmal_umgestellt() {
+        let c = geladen(Some(serde_json::json!({ "enabled": false })));
+        assert!(c.slave_mux.enabled && c.slave_mux.vorgabe_uebernommen);
+        assert!(geladen(None).slave_mux.enabled);
+        assert!(AppConfig::default().slave_mux.enabled);
+    }
+
+    #[test]
+    fn bewusst_ausgeschaltet_bleibt_aus() {
+        let c = geladen(Some(
+            serde_json::json!({ "enabled": false, "vorgabe_uebernommen": true }),
+        ));
+        assert!(!c.slave_mux.enabled);
     }
 }
 

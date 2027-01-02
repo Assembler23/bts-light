@@ -398,15 +398,14 @@ Master-Cloud-Monitor zeigen, betreibt der Cloud-Slave eine **Monitor-Brücke**
   Master. Bei einer gebrückten Topologie (Site-to-Site-VPN, gemeinsames
   L2) wäre das eine bekannte Grenze.
 
-Die **Zähltafel** (`/court/{id}/tafel`, Spec
-[features/zaehltafel-anzeige-huelle.md](features/zaehltafel-anzeige-huelle.md)) ist in der
-Brücke **nicht** enthalten. Eine Tafel in der fernen Halle nutzt die Cloud-Adresse des
-Masters (`…/bts-relay/<ns>/court/<id>/tafel`); die Brücke um die Tafel-Route zu erweitern
-ist ein eigener, noch offener Punkt.
+**Zähltafel** (`/court/{id}/tafel`) und **Anzeige-Hülle** (`/anzeige`) liefert die Brücke seit
+v0.9.499 mit aus. Dass keine weitere Seite fehlt, prüft `seiten_rufen_nur_bekannte_wege`
+(`slave_bridge.rs`): Jeder Weg, den eine ausgelieferte Seite ruft, muss eine Route haben.
 
 Gestartet in `commands.rs::start_sync` nur bei gültigem `master_namespace`,
-beendet in `stop_sync`. **Tablets bleiben Direkt-Cloud** (Weg A) — die Brücke
-ist nur für Monitore, weil Tablet-Ergebnisse ins Master-BTP müssen.
+beendet in `stop_sync`. So weit der Betrieb **ohne** Träger; seit v0.9.499 ist der Träger
+die Vorgabe (unten, „Transport-Bündelung"), und auch Tablets laufen über die Brücke — ihre
+Ergebnisse gehen weiter ans Master-BTP.
 
 **Punktestand auf Cloud-Monitoren (v0.9.200):** Der Relay kannte Satzstand
 und Spielzustand nur von Tablets, die selbst über die Cloud zählen — zählten
@@ -480,10 +479,25 @@ bei ≥2 Hallen keine Ansage-Halle gewählt ist (sonst sagt er beide an).
 
 - **Kombi-Monitore** gehen seit 02.01.2027 auch über die Cloud
   ([court-monitor.md](court-monitor.md), „Kombi-Anzeige“).
-- **Noch offen (B1b/B2):** weitere Cloud-**Info-Monitore** und die
-  **Slave-seitige TV-/Geräte-Zuweisung** der fernen Halle (Pi-Kiosk aus Halle B
-  zuweisen/identify/reload — heute master-only; braucht ein hallen-begrenztes
-  `MonitorControl`-Merge im Relay). Siehe `docs/features/multihall-cloud-plan.md`.
+- **Monitore am Slave-PC zuordnen** geht seit v0.9.499 (nächster Abschnitt).
+- **Noch offen:** Siegerehrung und Spielfolge über die Cloud.
+
+### Monitore der fernen Halle am Slave-PC zuordnen (v0.9.499, ADR 0112)
+
+Auf dem Dashboard des Slave-PCs steht **Monitore dieser Halle**: je gemeldetem Monitor die
+Anzeige wählen (Feld, Zähltafel, Court-Übersicht, In Vorbereitung, Werbung, Kombi samt
+Ausrichtung), dazu **Identifizieren** und **Neu laden**. Niemand muss mehr in der anderen
+Halle anrufen.
+
+- **Der Turnier-PC bleibt die einzige Wahrheit.** Weg: `slave_monitor_auftrag` →
+  `POST /{ns}/monitor/auftrag` (Relay) → `RelayFrame::MonitorAuftrag` →
+  `monitor_auftrag::ausfuehren` am Turnier-PC → Quittung zurück. Dort gilt derselbe
+  Schreibweg wie an seiner eigenen Oberfläche.
+- **Nur die eigene Halle:** Der Turnier-PC nimmt nur Geräte an, die sich über die Cloud
+  melden und nicht in seinem Netz hängen, und nur Felder der Halle, die am Slave-PC gewählt ist.
+- **Beide Seiten brauchen v0.9.499.** Ist der Turnier-PC älter, sagt der Slave-PC das.
+- Ein Monitor **ohne Feldbezug** (neu, Übersicht, Werbung) steht in der Liste jeder fernen
+  Halle — der Relay weiß nicht, wo er hängt. „Identifizieren" zeigt, welcher es ist.
 
 ## Seiten-Paket: jeder PC für sich (v0.9.433)
 
@@ -564,7 +578,12 @@ tragen**, statt sie an die Cloud weiterzuleiten. Spec:
 [features/ferne-halle-transport-buendelung.md](features/ferne-halle-transport-buendelung.md),
 Entscheidung: [ADR 0048](adr/0048-substrom-adressierung-traeger.md).
 
-**Opt-in, Vorgabe aus** (`slave_mux.enabled` in der `config.json`). Ohne
+**Vorgabe an seit v0.9.499** ([ADR 0112](adr/0112-monitore-am-slave-pc-zuordnen.md)),
+Schalter: Einstellungen → **Rolle dieses PCs** → **Geräte dieser Halle über diesen PC
+verbinden** (`slave_mux.enabled`). Anlass war das Turnier vom 02.01.2027: Ohne Träger
+verlinkt die Feldwahl auf badhub.de, und die Kiosk-App lässt nur Adressen des PCs in der
+Halle zu — der Tipp aufs Feld tat nichts. Eine ältere `config.json` wird beim ersten Start
+einmal umgestellt (Merker `vorgabe_uebernommen`), danach gilt die Wahl. Ohne
 Einschalten verhält sich alles exakt wie bisher — Weiterleitung auf den
 Master-Relay, „Weg A" aus [ADR 0002](adr/0002-ferne-halle-direkt-cloud-geraete.md).
 
@@ -572,7 +591,7 @@ Master-Relay, „Weg A" aus [ADR 0002](adr/0002-ferne-halle-direkt-cloud-geraete
 WebSockets lokal und bündelt deren Fachverkehr über **eine** Verbindung zum
 Relay. In der Halle taucht dann keine badhub-Adresse mehr auf.
 
-**Was das kostet — bitte vor dem Einschalten lesen:**
+**Was das kostet:**
 
 - **Der Slave wird zum alleinigen Weg der Halle.** Heute hängt jedes Gerät
   einzeln an der Cloud; ein Slave-Ausfall kostet nur die Ansage. Danach nimmt
@@ -592,7 +611,7 @@ Relay. In der Halle taucht dann keine badhub-Adresse mehr auf.
   eine **andere Herkunft** als die Cloud-Adresse, und ein Tablet bewahrt sein
   noch nicht bestätigtes Ergebnis unter der Adresse auf, unter der es erfasst
   wurde. Wer mitten im Spiel umschaltet, verliert es.
-- **Die Steuerung bleibt beim Master.** Der Slave trägt nur; Feldvergabe und
+- **Die Steuerung bleibt beim Master** (Ausnahme: Monitore zuordnen, oben). Feldvergabe und
   Aufrufe laufen unverändert über die Turnierleitung (TL-Web), deren Geräte
   bewusst **nicht** durch den Träger gehen.
 - **Keine Offline-Fähigkeit.** Fällt das Internet aus, steht die Halle wie

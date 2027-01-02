@@ -1108,6 +1108,10 @@ struct Namespace {
     mp_offen: HashSet<u64>,
     /// Drossel der Meetingpoint-Check-ins: (Sekunde, Anzahl darin).
     mp_takt: (u64, u32),
+    /// Dasselbe für Monitor-Aufträge der fernen Halle (ADR 0112) — getrennt,
+    /// damit sie sich mit den Check-ins nicht die Plätze nehmen.
+    monitor_auftrag_offen: HashSet<u64>,
+    monitor_auftrag_takt: (u64, u32),
     /// Fortlaufende Request-ID für Ergebnis-Übermittlungen.
     next_req: u64,
     /// Zugänge der Turnierleitungs-Geräte, vom Turnier-PC gespiegelt
@@ -1457,6 +1461,8 @@ impl Namespace {
             pending: HashMap::new(),
             mp_offen: HashSet::new(),
             mp_takt: (0, 0),
+            monitor_auftrag_offen: HashSet::new(),
+            monitor_auftrag_takt: (0, 0),
             next_req: 1,
             tl_tokens: HashMap::new(),
             tl_token_profile: HashMap::new(),
@@ -1776,6 +1782,12 @@ fn router(broker: Broker, tl_an: bool) -> Router {
         .route("/{ns}/monitor/state", get(monitor_device_state))
         .route("/{ns}/monitor/control", post(monitor_control_upload))
         .route("/{ns}/monitor-devices", get(monitor_devices_list))
+        // Monitor-Auftrag der fernen Halle (ADR 0112): Zuweisung und
+        // Fernbefehl, vom Turnier-PC geprüft und quittiert.
+        .route(
+            "/{ns}/monitor/auftrag",
+            post(monitor_auftrag).layer(DefaultBodyLimit::max(MP_CHECKIN_LIMIT)),
+        )
         .route("/{ns}/info/announce/state", get(announce_state))
         .route("/{ns}/info/ad/state", get(ad_bar_state))
         .route("/{ns}/info/logo", get(tournament_logo))
@@ -2383,9 +2395,11 @@ async fn monitor_control_upload(
     if control.assignments.len() > MAX_CONTROL_EINTRAEGE
         || control.targets.len() > MAX_CONTROL_EINTRAEGE
         || control.commands.len() > MAX_CONTROL_EINTRAEGE
+        || control.combo_vertical.len() > MAX_CONTROL_EINTRAEGE
         || !control.assignments.keys().all(schluessel_ok)
         || !control.targets.keys().all(schluessel_ok)
         || !control.commands.keys().all(schluessel_ok)
+        || !control.combo_vertical.keys().all(schluessel_ok)
     {
         tracing::warn!(
             "Namespace '{kennung}': Monitor-Steuerung über dem Deckel — abgelehnt",
@@ -2421,7 +2435,16 @@ async fn monitor_devices_list(
             for (k, t) in &n.monitor_control.targets {
                 assignments.insert(k.clone(), t.clone());
             }
-            relay_proto::build_device_list(&assignments, &n.court_labels, &n.monitor_seen, now_ms())
+            let mut liste = relay_proto::build_device_list(
+                &assignments,
+                &n.court_labels,
+                &n.monitor_seen,
+                now_ms(),
+            );
+            for d in &mut liste {
+                d.combo_vertical = n.monitor_control.combo_vertical.get(&d.id).copied();
+            }
+            liste
         }
         None => Vec::new(),
     };
@@ -3205,18 +3228,18 @@ struct ComboQuery {
     device: Option<String>,
 }
 
-/// Übergangslösung: Geräte, deren Kombi-Felder NEBENEINANDER stehen sollen,
-/// eine Geräte-ID je Zeile. Der Turnier-PC überträgt die Ausrichtung je Gerät
-/// (ADR 0049) noch nicht; bis dahin trägt der Betreiber sie hier ein. Die
-/// Datei wird bei jedem Abruf gelesen, eine Änderung wirkt also sofort und
-/// ohne Neustart (der alle Cloud-Geräte trennte).
+/// Rückfall für einen Turnier-PC bis v0.9.498, der die Kombi-Ausrichtung noch
+/// nicht mitschickt: eine Geräte-ID je Zeile = Felder nebeneinander. Kann mit
+/// dem letzten solchen Turnier-PC entfallen.
 const KOMBI_NEBENEINANDER_DATEI: &str = "/opt/bts-relay/kombi-nebeneinander.txt";
 
-/// Steht das Gerät in der Liste? `None` = nein — die Seite bleibt dann bei
-/// ihrem Startwert, wie ohne Datei.
-fn kombi_nebeneinander(liste: &str, geraet: Option<&str>) -> Option<bool> {
+/// Ausrichtung einer Kombi: das Wort des Turnier-PCs; die Liste nur, wenn er
+/// zu alt ist, um eines zu schicken.
+fn kombi_ausrichtung(control: &MonitorControl, geraet: Option<&str>, liste: &str) -> Option<bool> {
     let geraet = geraet.filter(|g| !g.is_empty())?;
-    liste.lines().any(|z| z.trim() == geraet).then_some(true)
+    control.combo_vertical.get(geraet).copied().or_else(|| {
+        (!control.fern_auftraege && liste.lines().any(|z| z.trim() == geraet)).then_some(true)
+    })
 }
 
 /// Höchstens so viele Felder zeigt eine Kombi-Anzeige (wie am LAN-Server).
@@ -3280,8 +3303,8 @@ fn kombi_feld(namespace: &Namespace, court_id: i64) -> Option<serde_json::Value>
 
 /// Datenquelle der Kombi-Anzeige im Cloud-Modus: die in `?courts=` genannten
 /// Felder in dieser Reihenfolge, ohne Doppelte, höchstens drei. Unbekannte
-/// Felder fehlen. `vertical` kommt aus [`KOMBI_NEBENEINANDER_DATEI`], sonst
-/// `null` — dann bleibt die Seite bei ihrem Startwert (übereinander).
+/// Felder fehlen. `vertical` schickt der Turnier-PC je Gerät mit
+/// (ADR 0049); sonst `null` — dann bleibt die Seite bei ihrem Startwert.
 async fn combo_state(
     State(broker): State<Broker>,
     Path(ns): Path<String>,
@@ -3300,11 +3323,8 @@ async fn combo_state(
             break;
         }
     }
-    // Vor dem Schloss lesen: Ein Dateizugriff darf die anderen nicht aufhalten.
-    let vertical = kombi_nebeneinander(
-        &std::fs::read_to_string(KOMBI_NEBENEINANDER_DATEI).unwrap_or_default(),
-        q.device.as_deref(),
-    );
+    // Vor dem Schloss: Ein Dateizugriff darf die anderen nicht aufhalten.
+    let liste = std::fs::read_to_string(KOMBI_NEBENEINANDER_DATEI).unwrap_or_default();
     let map = broker.namespaces.lock().await;
     let jetzt = now_ms();
     if let Some(antwort) = sperre(anzeige_lage(map.get(&ns), jetzt, broker.start_ms), &headers) {
@@ -3314,6 +3334,8 @@ async fn combo_state(
     let felder: Vec<serde_json::Value> = namespace
         .map(|n| ids.iter().filter_map(|&id| kombi_feld(n, id)).collect())
         .unwrap_or_default();
+    let vertical =
+        namespace.and_then(|n| kombi_ausrichtung(&n.monitor_control, q.device.as_deref(), &liste));
     let mut rumpf = serde_json::json!({
         "courts": felder,
         "serverNowMs": jetzt,
@@ -3773,6 +3795,120 @@ async fn meetingpoint_state(
     match view {
         Some(v) if v.enabled => ([(header::CACHE_CONTROL, "no-store")], Json(v)).into_response(),
         _ => (StatusCode::NOT_FOUND, "Meetingpoint ist aus").into_response(),
+    }
+}
+
+/// Monitor-Aufträge: gleichzeitig offene je Namespace und neue je Sekunde.
+const MAX_MONITOR_AUFTRAEGE_OFFEN: usize = 4;
+const MAX_MONITOR_AUFTRAEGE_PRO_SEK: u32 = 5;
+
+/// Monitor-Auftrag der fernen Halle (ADR 0112): an den Turnier-PC reichen und
+/// sein Urteil zurückgeben (Muster [`meetingpoint_checkin`]). Der Relay
+/// ändert selbst nichts — die Zuweisung kommt erst mit dem nächsten
+/// `monitor/control` des Turnier-PCs zurück.
+///
+/// Angesprochen werden nur Geräte, die sich **hier** gemeldet haben. Monitore
+/// im Hallennetz des Turnier-PCs bleiben damit außer Reichweite.
+async fn monitor_auftrag(
+    State(broker): State<Broker>,
+    Path(ns): Path<String>,
+    Json(body): Json<relay_proto::MonitorAuftragBody>,
+) -> Response {
+    let fehler = |code: StatusCode, text: &str| {
+        (
+            code,
+            Json(relay_proto::MpCheckinResponse {
+                ok: false,
+                error: Some(text.to_string()),
+            }),
+        )
+            .into_response()
+    };
+    if !valid_namespace(&ns) {
+        return fehler(StatusCode::NOT_FOUND, "Unbekannter Namespace.");
+    }
+    let (ack_tx, ack_rx) = oneshot::channel();
+    let req_id;
+    {
+        let mut map = broker.namespaces.lock().await;
+        let Some((namespace, host)) = map
+            .get_mut(&ns)
+            .and_then(|n| n.host.clone().map(|h| (n, h)))
+        else {
+            return fehler(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Der Turnier-PC ist gerade nicht verbunden.",
+            );
+        };
+        if !namespace.monitor_control.fern_auftraege {
+            return fehler(
+                StatusCode::CONFLICT,
+                "Der Turnier-PC unterstützt das noch nicht – bitte bts-light dort aktualisieren.",
+            );
+        }
+        let gesehen = namespace.monitor_seen.get(&body.device).copied();
+        if gesehen
+            .is_none_or(|t| now_ms().saturating_sub(t) > relay_proto::MONITOR_ONLINE_WINDOW_MS)
+        {
+            return fehler(
+                StatusCode::CONFLICT,
+                "Dieser Monitor meldet sich gerade nicht über die Cloud.",
+            );
+        }
+        let sekunde = now_ms() / 1000;
+        if namespace.monitor_auftrag_takt.0 != sekunde {
+            namespace.monitor_auftrag_takt = (sekunde, 0);
+        }
+        if namespace.monitor_auftrag_takt.1 >= MAX_MONITOR_AUFTRAEGE_PRO_SEK
+            || namespace.monitor_auftrag_offen.len() >= MAX_MONITOR_AUFTRAEGE_OFFEN
+            || namespace.pending.len() >= MAX_PENDING_PER_NS
+        {
+            return fehler(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Zu viele Änderungen auf einmal – bitte kurz warten.",
+            );
+        }
+        namespace.monitor_auftrag_takt.1 += 1;
+        req_id = namespace.next_req;
+        namespace.next_req += 1;
+        let frame = RelayFrame::MonitorAuftrag { req_id, body };
+        if host.send(text(&frame)).is_err() {
+            return fehler(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Der Turnier-PC ist gerade nicht erreichbar.",
+            );
+        }
+        namespace.pending.insert(req_id, ack_tx);
+        namespace.monitor_auftrag_offen.insert(req_id);
+    }
+    // In einem eigenen Task: Bricht der Slave-PC die Anfrage ab, endet dieser
+    // Handler sofort. Der Platz muss trotzdem frei werden — sonst sperrten
+    // vier Abbrüche die Zuordnung bis zum Neustart.
+    let warten = tokio::spawn(async move {
+        let antwort = tokio::time::timeout(RESULT_TIMEOUT, ack_rx).await;
+        if let Some(namespace) = broker.namespaces.lock().await.get_mut(&ns) {
+            namespace.monitor_auftrag_offen.remove(&req_id);
+            namespace.pending.remove(&req_id);
+        }
+        antwort.ok().and_then(Result::ok)
+    });
+    match warten.await {
+        Ok(Some(r)) => (
+            if r.ok {
+                StatusCode::OK
+            } else {
+                StatusCode::CONFLICT
+            },
+            Json(relay_proto::MpCheckinResponse {
+                ok: r.ok,
+                error: r.error,
+            }),
+        )
+            .into_response(),
+        _ => fehler(
+            StatusCode::GATEWAY_TIMEOUT,
+            "Der Turnier-PC hat nicht geantwortet – bitte noch einmal versuchen.",
+        ),
     }
 }
 
@@ -7936,7 +8072,8 @@ async fn handle_host_frame(broker: &Broker, ns: &str, frame: HostFrame, sender: 
             }
             namespace.meetingpoint = view;
         }
-        HostFrame::MeetingpointAck { req_id, ok, error } => {
+        HostFrame::MeetingpointAck { req_id, ok, error }
+        | HostFrame::MonitorAuftragAck { req_id, ok, error } => {
             // Urteil des Hosts unverändert weiterreichen (R5 liegt dort).
             if let Some(pending) = namespace.pending.remove(&req_id) {
                 let _ = pending.send(ResultResponse {
@@ -12844,7 +12981,7 @@ mod tests {
         let control = relay_proto::MonitorControl {
             assignments: std::collections::HashMap::new(),
             targets,
-            commands: std::collections::HashMap::new(),
+            ..Default::default()
         };
         let up =
             monitor_control_upload(State(broker.clone()), Path(NS.into()), axum::Json(control))
@@ -13677,16 +13814,194 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    /// Die Ausrichtung schickt der Turnier-PC je Gerät mit; ohne Angabe
+    /// (alter Host, fremdes Gerät, kein `?device=`) bleibt sie offen.
+    #[tokio::test]
+    async fn kombi_ausrichtung_kommt_vom_turnier_pc() {
+        let ns = test_ns();
+        let (broker, _host, _rx) = broker_mit_uebersicht(&ns).await;
+        broker
+            .namespaces
+            .lock()
+            .await
+            .get_mut(&ns)
+            .unwrap()
+            .monitor_control
+            .combo_vertical
+            .extend([("pi-1".to_string(), true), ("pi-2".to_string(), false)]);
+        for (geraet, soll) in [
+            (Some("pi-1"), serde_json::json!(true)),
+            (Some("pi-2"), serde_json::json!(false)),
+            (Some("pi-3"), serde_json::Value::Null),
+            (None, serde_json::Value::Null),
+        ] {
+            let r = combo_state(
+                State(broker.clone()),
+                Path(ns.clone()),
+                Query(ComboQuery {
+                    courts: "101".into(),
+                    device: geraet.map(str::to_string),
+                }),
+                axum::http::HeaderMap::new(),
+            )
+            .await;
+            let b = axum::body::to_bytes(r.into_body(), 65536).await.unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&b).unwrap();
+            assert_eq!(v["vertical"], soll, "{geraet:?}");
+        }
+    }
+
+    fn monitor_body(device: &str) -> axum::Json<relay_proto::MonitorAuftragBody> {
+        axum::Json(relay_proto::MonitorAuftragBody {
+            device: device.into(),
+            halle: String::new(),
+            auftrag: relay_proto::MonitorAuftrag::Befehl {
+                kind: relay_proto::MonitorCommandKind::Identify,
+            },
+        })
+    }
+
+    async fn auftrag_antwort(r: Response) -> (StatusCode, serde_json::Value) {
+        let s = r.status();
+        let b = axum::body::to_bytes(r.into_body(), 65536).await.unwrap();
+        (s, serde_json::from_slice(&b).unwrap())
+    }
+
+    /// Ohne Zusage des Turnier-PCs und für Geräte, die sich hier nie gemeldet
+    /// haben, geht nichts hinaus.
+    #[tokio::test]
+    async fn monitor_auftrag_lehnt_alten_host_und_fremde_geraete_ab() {
+        let ns = test_ns();
+        let (broker, _host, mut rx) = broker_mit_uebersicht(&ns).await;
+        let ruf = |d: &'static str| {
+            let (b, n) = (broker.clone(), ns.clone());
+            async move {
+                auftrag_antwort(monitor_auftrag(State(b), Path(n), monitor_body(d)).await).await
+            }
+        };
+        let (code, v) = ruf("pi-1").await;
+        assert_eq!(code, StatusCode::CONFLICT);
+        assert!(v["error"].as_str().unwrap().contains("aktualisieren"));
+        {
+            let mut map = broker.namespaces.lock().await;
+            let n = map.get_mut(&ns).unwrap();
+            n.monitor_control.fern_auftraege = true;
+            n.monitor_seen.insert("pi-alt".into(), now_ms() - 60_000);
+        }
+        for geraet in ["pi-1", "pi-alt"] {
+            let (code, v) = ruf(geraet).await;
+            assert_eq!(code, StatusCode::CONFLICT);
+            assert!(v["error"].as_str().unwrap().contains("meldet sich"));
+        }
+        while let Ok(m) = rx.try_recv() {
+            assert!(!format!("{m:?}").contains("monitor_auftrag"));
+        }
+    }
+
+    #[tokio::test]
+    async fn monitor_auftrag_reicht_das_urteil_des_turnier_pcs_zurueck() {
+        let ns = test_ns();
+        let (broker, host, _rx) = broker_mit_uebersicht(&ns).await;
+        {
+            let mut map = broker.namespaces.lock().await;
+            let n = map.get_mut(&ns).unwrap();
+            n.monitor_control.fern_auftraege = true;
+            n.monitor_seen.insert("pi-1".into(), now_ms());
+        }
+        for (ok, code) in [(true, StatusCode::OK), (false, StatusCode::CONFLICT)] {
+            let lauf = tokio::spawn(monitor_auftrag_kasten(
+                broker.clone(),
+                ns.clone(),
+                monitor_body("pi-1"),
+            ));
+            let req_id = loop {
+                if let Some(id) = broker.namespaces.lock().await[&ns]
+                    .monitor_auftrag_offen
+                    .iter()
+                    .next()
+                    .copied()
+                {
+                    break id;
+                }
+                tokio::task::yield_now().await;
+            };
+            handle_host_frame(
+                &broker,
+                &ns,
+                HostFrame::MonitorAuftragAck {
+                    req_id,
+                    ok,
+                    error: (!ok).then(|| "andere Halle".to_string()),
+                },
+                &host,
+            )
+            .await;
+            let (c, v) = auftrag_antwort(lauf.await.unwrap()).await;
+            assert_eq!(c, code);
+            assert_eq!(v["ok"], ok);
+            let map = broker.namespaces.lock().await;
+            assert!(map[&ns].monitor_auftrag_offen.is_empty() && map[&ns].pending.is_empty());
+        }
+    }
+
+    /// Bricht der Slave-PC ab, während der Turnier-PC noch prüft, wird der
+    /// Platz trotzdem frei.
+    #[tokio::test(start_paused = true)]
+    async fn abgebrochener_monitor_auftrag_gibt_seinen_platz_frei() {
+        let ns = test_ns();
+        let (broker, _host, _rx) = broker_mit_uebersicht(&ns).await;
+        {
+            let mut map = broker.namespaces.lock().await;
+            let n = map.get_mut(&ns).unwrap();
+            n.monitor_control.fern_auftraege = true;
+            n.monitor_seen.insert("pi-1".into(), now_ms());
+        }
+        let body = relay_proto::MonitorAuftragBody {
+            device: "pi-1".into(),
+            halle: "Halle 2".into(),
+            auftrag: relay_proto::MonitorAuftrag::Befehl {
+                kind: relay_proto::MonitorCommandKind::Reload,
+            },
+        };
+        let anfrage = tokio::spawn(monitor_auftrag(
+            State(broker.clone()),
+            Path(ns.clone()),
+            Json(body),
+        ));
+        while broker.namespaces.lock().await[&ns]
+            .monitor_auftrag_offen
+            .is_empty()
+        {
+            tokio::task::yield_now().await;
+        }
+        tokio::task::yield_now().await;
+        anfrage.abort();
+        tokio::time::sleep(RESULT_TIMEOUT + Duration::from_secs(1)).await;
+        let map = broker.namespaces.lock().await;
+        assert!(map[&ns].monitor_auftrag_offen.is_empty() && map[&ns].pending.is_empty());
+    }
+
+    async fn monitor_auftrag_kasten(
+        b: Broker,
+        ns: String,
+        body: axum::Json<relay_proto::MonitorAuftragBody>,
+    ) -> Response {
+        monitor_auftrag(State(b), Path(ns), body).await
+    }
+
     #[test]
-    fn kombi_nebeneinander_nur_fuer_geraete_der_liste() {
+    fn kombi_ausrichtung_folgt_dem_turnier_pc_und_faellt_nur_bei_altem_auf_die_liste() {
         let liste = "pi-1\r\n pi-2 \n\n";
-        assert_eq!(kombi_nebeneinander(liste, Some("pi-1")), Some(true));
-        assert_eq!(kombi_nebeneinander(liste, Some("pi-2")), Some(true));
-        // Kein Teiltreffer, keine Leerzeile als Gerät, ohne Datei keine Aussage.
-        assert_eq!(kombi_nebeneinander(liste, Some("pi-")), None);
-        assert_eq!(kombi_nebeneinander(liste, Some("")), None);
-        assert_eq!(kombi_nebeneinander(liste, None), None);
-        assert_eq!(kombi_nebeneinander("", Some("pi-1")), None);
+        let mut c = relay_proto::MonitorControl::default();
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-2"), liste), Some(true));
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-"), liste), None);
+        assert_eq!(kombi_ausrichtung(&c, Some(""), liste), None);
+        assert_eq!(kombi_ausrichtung(&c, None, liste), None);
+        // Neuer Turnier-PC: nur sein Wort zählt.
+        c.fern_auftraege = true;
+        c.combo_vertical.insert("pi-1".into(), false);
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-1"), liste), Some(false));
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-2"), liste), None);
     }
 
     #[tokio::test]

@@ -128,6 +128,13 @@ ist)* — hier trägst du den Code des Masters ein. Zwei Formen sind möglich:
 
 Bleibt das Feld **leer**, arbeitet der PC als LAN-Slave und liest BTP selbst.
 
+**Geräte dieser Halle über diesen PC verbinden** *(seit v0.9.499,
+voreingestellt an)* — Tablets und Monitore der zweiten Halle hängen dann an
+diesem PC, und er reicht alles an den Master weiter. Für Kiosk-Tablets ist das
+nötig. Der PC muss dafür durchlaufen. Stelle den Haken nur **zwischen zwei
+Turnieren** um: Die Geräte wechseln ihre Adresse, und ein noch nicht
+übertragenes Ergebnis geht dabei verloren.
+
 **Telefon-Code erzeugen** *(nur am Master sichtbar, also wenn der Slave-Modus
 aus ist)* — erzeugt einen achtstelligen Code, den du der fernen Halle am
 Telefon durchgeben kannst. Voraussetzung: Der Cloud-Weg ist aktiv und die

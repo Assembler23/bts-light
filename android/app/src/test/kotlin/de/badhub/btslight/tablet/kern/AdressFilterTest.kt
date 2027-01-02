@@ -16,6 +16,19 @@ class AdressFilterTest {
     }
 
     @Test
+    fun feldwahl_des_slave_pcs_fuehrt_auf_lokale_zaehlseiten() {
+        // Der Slave-PC der fernen Halle verlinkt seit ADR 0112 auf sich
+        // selbst. Die badhub-Adresse derselben Seite bleibt gesperrt — genau
+        // daran scheiterte der Tipp aufs Feld am 02.01.2027.
+        assertTrue(f.erlaubt("http://192.168.16.100:8088/court/47"))
+        assertTrue(f.erlaubt("http://192.168.16.100:8088/court/demo"))
+        assertTrue(f.erlaubt("http://192.168.16.100:8088/anzeige?layout=tafel&court=47"))
+        assertFalse(
+            f.erlaubt("https://badhub.de/bts-relay/a1b2c3d4-e5f6-7890-abcd-ef1234567890/court/47"),
+        )
+    }
+
+    @Test
     fun alles_andere_wird_verworfen() {
         // Kein Internet, kein TLS-Port, kein fremdes Schema — das ersetzt den
         // Web-Filter von Fully PLUS.

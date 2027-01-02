@@ -5,11 +5,11 @@
 //! siehe [`super::relay_client`]). Diese Brücke bedient trotzdem Tablets und
 //! Court-Monitore — in **zwei** Betriebsarten:
 //!
-//! **Weiterleitung (Vorgabe).** Alles zeigt per `303` auf den Master-Relay;
+//! **Weiterleitung (Schalter aus).** Alles zeigt per `303` auf den Master-Relay;
 //! die Geräte hängen direkt an der Cloud ([ADR 0002](../../../docs/adr/0002-ferne-halle-direkt-cloud-geraete.md),
 //! „Weg A"). Der Slave ist dabei nicht im Datenpfad.
 //!
-//! **Träger (`slave_mux.enabled`).** Die Brücke liefert die Seiten **selbst**
+//! **Träger (`slave_mux.enabled`, Vorgabe seit ADR 0112).** Die Brücke liefert die Seiten **selbst**
 //! aus und terminiert die WebSockets lokal; ihr Fachverkehr läuft gebündelt
 //! über **eine** Trägerverbindung zum Relay ([ADR 0048](../../../docs/adr/0048-substrom-adressierung-traeger.md)).
 //! In der Halle taucht dann keine badhub-Adresse mehr auf.
@@ -54,6 +54,8 @@ struct BridgeConfig {
     /// Gesetzt = Träger-Betrieb. Ist er nicht bereit, weicht jede Route
     /// einzeln auf die Weiterleitung aus — die Halle arbeitet weiter.
     traeger: Option<Arc<Traeger>>,
+    /// Basis des eigenen Namespace am Relay (`…/bts-relay/<ns>`).
+    relay_basis: String,
     /// Für die durchgereichten HTTP-Abrufe (Bilder, Zustände, Ergebnisse).
     http: reqwest::Client,
 }
@@ -75,8 +77,8 @@ impl BridgeConfig {
     }
 
     /// Basis-URL des eigenen Namespace am Relay.
-    fn relay_basis(&self) -> String {
-        format!("{}/{}", relay_http(), self.master_namespace)
+    fn relay_basis(&self) -> &str {
+        &self.relay_basis
     }
 }
 
@@ -277,7 +279,7 @@ async fn court_display(
     }
     // Label wie am LAN-Server mitgeben — sonst steht bis zum ersten
     // Zustands-Abruf nichts im Kopf der Anzeige.
-    let label = super::relay_client::fetch_courts(&cfg.master_namespace)
+    let label = super::relay_client::fetch_courts_von(cfg.relay_basis())
         .await
         .into_iter()
         .find(|c| c.id == id)
@@ -288,6 +290,78 @@ async fn court_display(
         .replace("__MODE__", "fixed")
         .replace("__BASE__", "/")
         .replace("__COURT_LABEL__", &html_escape(&label));
+    ([(header::CACHE_CONTROL, "no-store")], Html(body)).into_response()
+}
+
+/// Gemeinsame Weiche der lokal ausgelieferten Seiten: `None` = der Träger
+/// trägt, die Seite kommt von hier. Sonst die Warteseite (Träger-Betrieb,
+/// gerade ohne Verbindung) oder die Weiterleitung auf dieselbe Seite in der
+/// Cloud.
+fn nicht_lokal(
+    cfg: &BridgeConfig,
+    pfad: &str,
+    query: Option<&str>,
+    warte_text: &str,
+) -> Option<Response> {
+    if cfg.traegt().is_some() {
+        return None;
+    }
+    Some(if cfg.traeger_betrieb() {
+        (
+            [(header::CACHE_CONTROL, "no-store")],
+            Html(warteseite_html(warte_text)),
+        )
+            .into_response()
+    } else {
+        Redirect::to(&mit_query(format!("{}{pfad}", cfg.relay_basis()), query)).into_response()
+    })
+}
+
+/// `/court/{id}/tafel` — Zähltafel. Der Relay leitet ein Gerät mit dem Ziel
+/// „Zähltafel" hierher; ohne die Route stand es im Träger-Betrieb auf 404.
+async fn tafel(
+    State(cfg): State<Arc<BridgeConfig>>,
+    Path(id): Path<i64>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let pfad = format!("/court/{id}/tafel");
+    if let Some(r) = nicht_lokal(
+        &cfg,
+        &pfad,
+        query.as_deref(),
+        "Die Zähltafel kommt gleich zurück.",
+    ) {
+        return r;
+    }
+    let label = super::relay_client::fetch_courts_von(cfg.relay_basis())
+        .await
+        .into_iter()
+        .find(|c| c.id == id)
+        .map(|c| c.label)
+        .unwrap_or_default();
+    // Zugewiesenes Gerät (`?device=`) oder feste Adresse — wie am LAN-Server.
+    let geraet = query
+        .as_deref()
+        .unwrap_or_default()
+        .split('&')
+        .any(|t| t.strip_prefix("device=").is_some_and(|d| !d.is_empty()));
+    let modus = if geraet { "device" } else { "fixed" };
+    let body = super::server::render_tafel_html(modus, "/", &label);
+    ([(header::CACHE_CONTROL, "no-store")], Html(body)).into_response()
+}
+
+/// `/anzeige` — Anzeige-Hülle des Zähltablets („Mehr → Anzeige"). PIN leer
+/// wie auf dem Cloud-Weg (die Seite nimmt dann `0000`).
+async fn anzeige(State(cfg): State<Arc<BridgeConfig>>, RawQuery(query): RawQuery) -> Response {
+    if let Some(r) = nicht_lokal(
+        &cfg,
+        "/anzeige",
+        query.as_deref(),
+        "Die Anzeige kommt gleich zurück.",
+    ) {
+        return r;
+    }
+    let body = super::server::render_anzeige_html("/", "");
     ([(header::CACHE_CONTROL, "no-store")], Html(body)).into_response()
 }
 
@@ -308,7 +382,7 @@ async fn court(State(cfg): State<Arc<BridgeConfig>>, Path(id): Path<i64>) -> Res
     }
     // Label kennt der Slave aus der Relay-Feldliste; fehlt es, bleibt die
     // Nummer stehen — die Seite ist dadurch nicht weniger bedienbar.
-    let label = super::relay_client::fetch_courts(&cfg.master_namespace)
+    let label = super::relay_client::fetch_courts_von(cfg.relay_basis())
         .await
         .into_iter()
         .find(|c| c.id == id)
@@ -333,7 +407,7 @@ async fn demo_court() -> impl IntoResponse {
 async fn felder(State(cfg): State<Arc<BridgeConfig>>) -> impl IntoResponse {
     // Feldliste live aus dem Relay (vom Master gepusht). Leer bei Netz-/
     // Parse-Fehler → die Seite zeigt dann den Warte-Hinweis.
-    let courts = super::relay_client::fetch_courts(&cfg.master_namespace).await;
+    let courts = super::relay_client::fetch_courts_von(cfg.relay_basis()).await;
     Html(felder_page_html(
         &cfg.master_namespace,
         &courts,
@@ -762,19 +836,33 @@ pub async fn run(
     hall: String,
     traeger: Option<Arc<Traeger>>,
 ) -> std::io::Result<()> {
-    let cfg = Arc::new(BridgeConfig {
+    let app = router(Arc::new(BridgeConfig {
+        relay_basis: format!("{}/{master_namespace}", relay_http()),
         master_namespace,
         hall,
         traeger,
         http: reqwest::Client::new(),
-    });
-    let app = Router::new()
+    }));
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", TABLET_PORT)).await?;
+    tracing::info!(
+        "Slave-Brücke lauscht auf 0.0.0.0:{TABLET_PORT} → Tablets & Monitore des Masters"
+    );
+    axum::serve(listener, app).await
+}
+
+/// Die Routen der Brücke. Jeder Pfad, den eine hier ausgelieferte Seite
+/// abruft oder ansteuert, muss hier stehen — `seiten_rufen_nur_bekannte_wege`
+/// prüft das gegen die echten Seiten.
+fn router(cfg: Arc<BridgeConfig>) -> Router {
+    Router::new()
         .route("/health", get(health))
         .route("/monitor", get(monitor))
         .route("/felder", get(felder))
         .route("/court/{id}", get(court))
         .route("/court/demo", get(demo_court))
         .route("/court/{id}/display", get(court_display))
+        .route("/court/{id}/tafel", get(tafel))
+        .route("/anzeige", get(anzeige))
         .route("/ws", get(tablet_ws))
         .route("/monitor-ws", get(monitor_ws))
         .route("/result", post(result))
@@ -800,17 +888,170 @@ pub async fn run(
         // man bei einer Störung am wenigsten danebenstehen kann.
         .route("/tablet-log", post(log_annehmen))
         .route("/pi-log", post(log_annehmen))
-        .with_state(cfg);
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", TABLET_PORT)).await?;
-    tracing::info!(
-        "Slave-Brücke lauscht auf 0.0.0.0:{TABLET_PORT} → Tablets & Monitore des Masters"
-    );
-    axum::serve(listener, app).await
+        .with_state(cfg)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NS: &str = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
+
+    async fn lauschen(app: Router) -> String {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        adresse
+    }
+
+    /// Brücke vor einem nachgebauten Relay mit zwei Hallen.
+    async fn bruecke(traeger: Option<Arc<Traeger>>) -> (String, String) {
+        let relay = lauschen(
+            Router::new()
+                .route(
+                    "/{ns}/courts",
+                    get(|| async {
+                        Json(serde_json::json!([
+                            { "id": 5, "label": "Feld 1", "hall": "Haupthalle" },
+                            { "id": 47, "label": "Feld 15", "hall": "Halle 2" }
+                        ]))
+                    }),
+                )
+                .route("/{ns}/info/combo", get(|| async { Html("KOMBI") })),
+        )
+        .await;
+        let basis = format!("{relay}/{NS}");
+        let cfg = BridgeConfig {
+            relay_basis: basis.clone(),
+            master_namespace: NS.into(),
+            hall: "Halle 2".into(),
+            traeger,
+            http: reqwest::Client::new(),
+        };
+        (lauschen(router(Arc::new(cfg))).await, basis)
+    }
+
+    async fn hole(url: &str) -> (u16, String, String) {
+        let c = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        let r = c.get(url).send().await.unwrap();
+        let ort = r
+            .headers()
+            .get("location")
+            .map(|v| v.to_str().unwrap().to_string())
+            .unwrap_or_default();
+        (r.status().as_u16(), ort, r.text().await.unwrap())
+    }
+
+    /// Der Weg, der am 02.01.2027 im Turnier riss: Die Kiosk-App folgt nur
+    /// Adressen des PCs in der Halle (`AdressFilter.kt`). Also darf von der
+    /// Feldwahl bis zur Zählseite keine badhub-Adresse vorkommen — weder als
+    /// Link noch als Umleitung.
+    #[tokio::test]
+    async fn kiosk_tablet_kommt_von_der_feldwahl_zur_zaehlseite() {
+        let (t, _rx) = Traeger::bereit_fuer_test();
+        let (basis, _) = bruecke(Some(t)).await;
+        let (code, _, feldwahl) = hole(&format!("{basis}/felder")).await;
+        assert_eq!(code, 200);
+        let links: Vec<&str> = feldwahl
+            .split("href=\"")
+            .skip(1)
+            .map(|t| t.split('"').next().unwrap())
+            .collect();
+        assert_eq!(links, ["/court/47", "/court/demo"], "nur die eigene Halle");
+        for link in links {
+            let (code, ort, seite) = hole(&format!("{basis}{link}")).await;
+            assert_eq!((code, ort.as_str()), (200, ""), "{link} leitet um");
+            assert!(seite.contains("COURT_ID"), "{link} ist die Zählseite");
+        }
+    }
+
+    #[tokio::test]
+    async fn zaehltafel_anzeige_und_kombi_kommen_im_traeger_betrieb_von_hier() {
+        let (t, _rx) = Traeger::bereit_fuer_test();
+        let (basis, _) = bruecke(Some(t)).await;
+        let (code, _, tafel) = hole(&format!("{basis}/court/47/tafel?device=pi-1")).await;
+        assert_eq!(code, 200);
+        assert!(tafel.contains("\"device\"") && tafel.contains("Feld 15"));
+        assert!(!tafel.contains("__MODE__") && !tafel.contains("__BASE__"));
+        let (code, _, anzeige) = hole(&format!("{basis}/anzeige?layout=tafel&court=47")).await;
+        assert_eq!(code, 200);
+        assert!(!anzeige.contains("__BASE__") && !anzeige.contains("__TABLET_PIN__"));
+        assert_eq!(
+            hole(&format!("{basis}/info/combo?courts=47")).await.2,
+            "KOMBI"
+        );
+    }
+
+    #[tokio::test]
+    async fn ohne_traeger_leiten_die_neuen_seiten_samt_query_um() {
+        let (basis, relay) = bruecke(None).await;
+        for pfad in [
+            "/court/47/tafel?device=pi-1",
+            "/anzeige?layout=tafel&court=47",
+        ] {
+            let (code, ort, _) = hole(&format!("{basis}{pfad}")).await;
+            assert_eq!(code, 303);
+            assert_eq!(ort, format!("{relay}{pfad}"));
+        }
+    }
+
+    /// Wächter gegen die nächste vergessene Route: Was die ausgelieferten
+    /// Seiten hinter ihrem Basis-Pfad aufrufen, darf an der Brücke nicht auf
+    /// 404 laufen.
+    #[tokio::test]
+    async fn seiten_rufen_nur_bekannte_wege() {
+        let (t, _rx) = Traeger::bereit_fuer_test();
+        let (basis, _) = bruecke(Some(t)).await;
+        let mut wege = std::collections::BTreeSet::new();
+        for seite in [
+            include_str!("../../assets/tablet.html"),
+            include_str!("../../assets/monitor.html"),
+            include_str!("../../assets/tafel.html"),
+            include_str!("../../assets/anzeige.html"),
+            include_str!("../../assets/meetingpoint.html"),
+        ] {
+            for (anfang, rand) in [
+                ("BASE + \"", '"'),
+                ("BASE + '", '\''),
+                ("BASE_PATH + '/", '\''),
+            ] {
+                for teil in seite.split(anfang).skip(1) {
+                    let weg = teil.split([rand, '?']).next().unwrap();
+                    wege.insert(match weg {
+                        "court/" => "court/47".to_string(),
+                        // Bilder: irgendein Name, der Relay entscheidet.
+                        "ads/" | "flags/" => format!("{weg}x"),
+                        _ => weg.to_string(),
+                    });
+                }
+            }
+        }
+        assert!(
+            wege.contains("anzeige") && wege.contains("court/47"),
+            "{wege:?}"
+        );
+        for weg in wege {
+            // Bilder und Zustände beantwortet der Relay (die Attrappe mit 404)
+            // — hier zählt nur, ob die Brücke den Weg überhaupt kennt.
+            if ["info/", "ads/", "flags/"]
+                .iter()
+                .any(|p| weg.starts_with(p))
+            {
+                continue;
+            }
+            // 405 = nur POST; 400 = WebSocket ohne Upgrade. Beides heißt: da.
+            let (code, _, rumpf) = hole(&format!("{basis}/{weg}")).await;
+            let vom_relay =
+                ["courts", "health", "monitor/state", "meetingpoint/state"].contains(&weg.as_str());
+            assert!(
+                code != 404 || vom_relay,
+                "Brücke kennt /{weg} nicht: {rumpf}"
+            );
+        }
+    }
 
     #[test]
     fn feste_anzeige_behaelt_die_query_bei_der_weiterleitung() {

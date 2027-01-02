@@ -969,6 +969,42 @@ pub struct MonitorDeviceInfo {
     /// Wahl → Halle folgt dem Feld. `#[serde(default)]` hält ältere Frames lesbar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hall: Option<String>,
+    /// Kombi-Ausrichtung des Geräts (`true` = Felder nebeneinander). Setzt nur
+    /// der Relay für die Geräteliste der fernen Halle (ADR 0112); der
+    /// Turnier-PC kennt sie aus seiner eigenen Datei.
+    #[serde(
+        rename = "comboVertical",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub combo_vertical: Option<bool>,
+}
+
+/// Was die ferne Halle mit einem ihrer Monitore tun will (ADR 0112).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "art", rename_all = "snake_case")]
+pub enum MonitorAuftrag {
+    /// Anzeige-Ziel setzen; `target = None` hebt die Zuweisung auf.
+    Zuweisen {
+        #[serde(default)]
+        target: Option<MonitorTarget>,
+        /// Kombi-Ausrichtung; `None` = unverändert (ADR 0049).
+        #[serde(rename = "comboVertical", default)]
+        combo_vertical: Option<bool>,
+    },
+    /// Fernbefehl (Identifizieren / Neu laden).
+    Befehl { kind: MonitorCommandKind },
+}
+
+/// Auftrag des Slave-PCs an den Turnier-PC, über den Relay weitergereicht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorAuftragBody {
+    pub device: String,
+    /// Halle des Slave-PCs; leer = Ein-Hallen-Turnier. Felder einer anderen
+    /// Halle lehnt der Turnier-PC ab.
+    #[serde(default)]
+    pub halle: String,
+    pub auftrag: MonitorAuftrag,
 }
 
 /// Steuerdaten, die der bts-light-Host zum Relay schickt: Feld-Zuweisungen
@@ -990,6 +1026,23 @@ pub struct MonitorControl {
     pub targets: HashMap<String, MonitorTarget>,
     /// Geräte-ID → offener Fernbefehl.
     pub commands: HashMap<String, MonitorCommand>,
+    /// Kombi-Geräte → Felder nebeneinander? (ADR 0049.) Ein alter Host
+    /// schickt das Feld nicht; die Seite bleibt dann bei ihrem Startwert.
+    #[serde(
+        rename = "comboVertical",
+        default,
+        skip_serializing_if = "HashMap::is_empty"
+    )]
+    pub combo_vertical: HashMap<String, bool>,
+    /// Nimmt dieser Turnier-PC Monitor-Aufträge der fernen Halle an (ADR
+    /// 0112)? Fehlt bei älteren Ständen — der Relay antwortet dann sofort
+    /// verständlich, statt auf eine Quittung zu warten, die nie kommt.
+    #[serde(
+        rename = "fernAuftraege",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub fern_auftraege: bool,
 }
 
 /// Ein Gerät gilt als „online", wenn sein letzter Poll höchstens so lange
@@ -1082,6 +1135,7 @@ pub fn build_device_list(
                     && now_ms.saturating_sub(last_seen) <= MONITOR_ONLINE_WINDOW_MS,
                 // Explizite Halle hängt der Host nachträglich an (monitor_devices).
                 hall: None,
+                combo_vertical: None,
             }
         })
         .collect();
@@ -3359,6 +3413,14 @@ pub enum HostFrame {
         #[serde(skip_serializing_if = "Option::is_none", default)]
         error: Option<String>,
     },
+    /// Antwort auf einen Monitor-Auftrag der fernen Halle (ADR 0112).
+    MonitorAuftragAck {
+        #[serde(rename = "reqId")]
+        req_id: u64,
+        ok: bool,
+        #[serde(skip_serializing_if = "Option::is_none", default)]
+        error: Option<String>,
+    },
     /// Antwort auf eine zuvor weitergeleitete Ergebnis-Übermittlung.
     ResultAck {
         #[serde(rename = "reqId")]
@@ -3994,6 +4056,13 @@ pub enum RelayFrame {
         #[serde(rename = "reqId")]
         req_id: u64,
         body: MpCheckinBody,
+    },
+    /// Monitor-Auftrag der fernen Halle (ADR 0112) — `req_id` korreliert das
+    /// `MonitorAuftragAck`.
+    MonitorAuftrag {
+        #[serde(rename = "reqId")]
+        req_id: u64,
+        body: MonitorAuftragBody,
     },
     /// Endergebnis von einem Tablet – `req_id` korreliert die `ResultAck`.
     Result {
@@ -5932,6 +6001,7 @@ mod tests {
             target: court.map(|_| MonitorTarget::court(1)),
             online,
             hall: None,
+            combo_vertical: None,
         };
         // LAN: Feld-1-Gerät online, gemeinsames Gerät offline.
         let lan = vec![
@@ -5977,6 +6047,7 @@ mod tests {
             target: None,
             online: true,
             hall: hall.map(|h| h.to_string()),
+            combo_vertical: None,
         };
         let lan = vec![mk("dev-1", None)];
         let cloud = vec![mk("dev-1", Some("Halle 2"))];
@@ -5998,6 +6069,7 @@ mod tests {
             target: court.map(|_| MonitorTarget::court(1)),
             online: false,
             hall: None,
+            combo_vertical: None,
         };
         let lan = vec![dev("dev-assigned", Some("Feld 1"))];
         let cloud = vec![dev("dev-free", None)];
@@ -6020,6 +6092,7 @@ mod tests {
             target: None,
             online: true,
             hall: None,
+            combo_vertical: None,
         }];
         assert_eq!(merge_device_lists(&lan, &[]), lan);
         assert_eq!(merge_device_lists(&[], &lan), lan);
@@ -8021,6 +8094,43 @@ mod meetingpoint_tests {
             serde_json::from_str(r#"{"matchId":7,"platz":{"art":"sr"},"present":true}"#).unwrap();
         assert_eq!(body.ort, MpOrt::Meetingpoint);
         assert_eq!(body.halle, "");
+    }
+
+    #[test]
+    fn monitor_auftrag_roundtrip_und_alte_gegenstellen() {
+        for auftrag in [
+            MonitorAuftrag::Zuweisen {
+                target: Some(MonitorTarget::CourtCombo {
+                    court_ids: vec![5, 7],
+                }),
+                combo_vertical: Some(true),
+            },
+            MonitorAuftrag::Zuweisen {
+                target: None,
+                combo_vertical: None,
+            },
+            MonitorAuftrag::Befehl {
+                kind: MonitorCommandKind::Identify,
+            },
+        ] {
+            roundtrip(&RelayFrame::MonitorAuftrag {
+                req_id: 1,
+                body: MonitorAuftragBody {
+                    device: "pi-1".into(),
+                    halle: "Halle 2".into(),
+                    auftrag,
+                },
+            });
+        }
+        // Form, die das Frontend des Slaves schickt.
+        let b: MonitorAuftragBody = serde_json::from_str(
+            r#"{"device":"pi-1","auftrag":{"art":"zuweisen","target":{"kind":"court","court_id":5}}}"#,
+        )
+        .unwrap();
+        assert_eq!(b.halle, "");
+        // Alter Host: weder Ausrichtung noch Fähigkeit.
+        let alt: MonitorControl = serde_json::from_str(r#"{"commands":{}}"#).unwrap();
+        assert!(alt.combo_vertical.is_empty() && !alt.fern_auftraege);
     }
 
     #[test]

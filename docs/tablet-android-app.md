@@ -29,7 +29,13 @@ Hat die Suche den Turnier-PC gefunden, lädt die App
 eintragen. Die App selbst trifft keine Turnier-Entscheidungen — sie ist
 bewusst dumm und bleibt bei der Kiosk-Hülle.
 
-Die WebView folgt nur Adressen des Turnier-PCs auf Port 8088. **Einzige
+In der **fernen Halle** findet die Suche den Slave-PC. Seine Feldwahl führt seit
+v0.9.499 auf seine eigenen Zählseiten. Bei einem älteren Slave-PC (oder ohne das
+Häkchen „Geräte dieser Halle über diesen PC verbinden") zeigen die Felder auf
+badhub.de, und **ein Tipp darauf tut nichts** — siehe
+[Master und Slave](master-slave.md).
+
+Die WebView folgt nur Adressen des gefundenen PCs auf Port 8088. **Einzige
 Ausnahme** (seit v0.9.484): die Hallen-Check-In-Seite auf badhub.de
 (`https://badhub.de/checkin/<GUID>/halle` und ihr Absprung `…/zeitplan`),
 damit ein Kiosk-Tablet über die Kachel **Check-In** der Feldwahl als

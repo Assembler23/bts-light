@@ -127,6 +127,8 @@ pub struct GlobalTeil {
     pub slave_mode: bool,
     pub btp_nur_lesen: bool,
     pub master_namespace: String,
+    /// Trägt der Slave-PC die Geräte seiner Halle selbst (`slave_mux`)?
+    pub slave_mux_enabled: bool,
     pub tp_upload: TpUploadConfig,
     pub tournament_logo: LogoConfig,
 }
@@ -424,6 +426,10 @@ fn global_anwenden(cfg: &mut AppConfig, g: GlobalTeil) {
     cfg.slave_mode = g.slave_mode;
     cfg.btp_nur_lesen = g.btp_nur_lesen;
     cfg.master_namespace = g.master_namespace.trim().to_string();
+    cfg.slave_mux = crate::config::SlaveMuxConfig {
+        enabled: g.slave_mux_enabled,
+        ..Default::default()
+    };
     cfg.tp_upload = g.tp_upload;
     cfg.tournament_logo = g.tournament_logo;
     logo_schuetzen(&mut cfg.tournament_logo, &vorher.tournament_logo);

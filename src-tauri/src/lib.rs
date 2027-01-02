@@ -255,6 +255,8 @@ pub fn run() {
             commands::pairing_code,
             commands::resolve_pairing_code,
             commands::slave_devices,
+            commands::slave_monitore,
+            commands::slave_monitor_auftrag,
             commands::call_preparation,
             commands::retract_preparation,
             commands::winners_overview,

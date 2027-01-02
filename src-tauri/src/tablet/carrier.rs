@@ -86,6 +86,15 @@ impl Traeger {
         }
     }
 
+    /// Bereiter Träger ohne Relay dahinter — für Tests der Brücke.
+    #[cfg(test)]
+    pub(super) fn bereit_fuer_test() -> (Arc<Self>, mpsc::UnboundedReceiver<CarrierMsg>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let t = Arc::new(Self::neu(tx));
+        t.bereit.store(true, Ordering::Relaxed);
+        (t, rx)
+    }
+
     /// Ist der Träger einsatzbereit? Nur dann darf ein Gerät lokal
     /// angenommen werden.
     pub fn bereit(&self) -> bool {

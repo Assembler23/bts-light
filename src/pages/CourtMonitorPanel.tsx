@@ -170,6 +170,16 @@ export function spieltagPfade(
   return pfade;
 }
 
+/** Anzeigen, die der Slave-PC selbst zuweisen darf (ADR 0112). */
+const FERNE_ZIELE = new Set<MonitorTarget["kind"]>([
+  "court",
+  "court_tafel",
+  "court_combo",
+  "info_overview",
+  "info_preparation",
+  "ad_rotation",
+]);
+
 // ─── Spielfolge-Anzeige (Spec spielfolge-anzeige) ────────────────────────
 const SPIELFOLGE_ANZAHL_STANDARD = 19;
 const SPIELFOLGE_ANZAHL_MAX = 60;
@@ -889,7 +899,13 @@ export function CourtMonitorPanel({
   );
 }
 
-function DeviceRow({
+/** Ein Feld, wie es die Geräteauswahl braucht — der Slave-PC kennt keine
+ *  volle Feld-Übersicht. */
+export type FeldWahl = Pick<CourtOverview, "court_id" | "court" | "location">;
+
+/** Eine Zeile der Geräteliste. Auch am Slave-PC verwendet (`fern`, ADR 0112). */
+export function DeviceRow({
+  fern = false,
   device,
   courts,
   ads,
@@ -907,8 +923,11 @@ function DeviceRow({
   tvUnterwegs,
   onTv,
 }: {
+  /** Zeile am Slave-PC: nur Anzeigen, die der Turnier-PC der fernen Halle
+   *  erlaubt (Gegenstück: `ziel_pruefen` in monitor_auftrag.rs). */
+  fern?: boolean;
   device: MonitorDeviceInfo;
-  courts: CourtOverview[];
+  courts: FeldWahl[];
   ads: CourtAd[];
   /** Alle Hallen des Turniers – für das Hallen-Dropdown (ab 2 Hallen). */
   allHalls: string[];
@@ -1104,8 +1123,15 @@ function DeviceRow({
             damit man einen Pi fest an eine Halle binden kann. */}
         <optgroup label="Informationen">
           <option value="info_overview">
-            {grouped ? "Court-Übersicht – alle Hallen" : "Court-Übersicht"}
+            {grouped || fern ? "Court-Übersicht – alle Hallen" : "Court-Übersicht"}
           </option>
+          {/* Der Slave-PC kennt nur die Felder seiner Halle — die eigene Halle
+              steht deshalb eigens hier, sonst wechselte der TV durch alle. */}
+          {fern && hallNames.length === 1 && (
+            <option value={`info_overview:${hallNames[0]}`}>
+              Court-Übersicht – {hallNames[0]}
+            </option>
+          )}
           {/* Fällt die Hallenzahl später unter 2 (Turnierwechsel), fehlt die
               passende Option und das <select> zeigt leer — die Zuweisung
               bleibt aber im Backend erhalten (wie bei entfernten ad_single-
@@ -1126,10 +1152,14 @@ function DeviceRow({
                 Begegnung (Punktspiel)
               </option>
             )}
-          <option value="info_winners">Siegerehrung – ganzes Podium</option>
-          <option value="info_winners:1">Siegerehrung – nur Platz 1</option>
-          <option value="info_winners:2">Siegerehrung – nur Platz 2</option>
-          <option value="info_winners:3">Siegerehrung – nur Platz 3</option>
+          {!fern && (
+            <>
+              <option value="info_winners">Siegerehrung – ganzes Podium</option>
+              <option value="info_winners:1">Siegerehrung – nur Platz 1</option>
+              <option value="info_winners:2">Siegerehrung – nur Platz 2</option>
+              <option value="info_winners:3">Siegerehrung – nur Platz 3</option>
+            </>
+          )}
         </optgroup>
         {/* Hallenspieltag (ADR 0110): je Begegnung, je zwei nebeneinander,
             alle kompakt. Erst ab zwei Begegnungen. */}
@@ -1155,25 +1185,31 @@ function DeviceRow({
         )}
         {/* Spielfolge: laufende + kommende Spiele (nur LAN — im Cloud zeigt
             das Gerät die Kopplungsseite). */}
-        <optgroup label="Spielfolge (nur LAN)">
-          <option value="info_spielfolge">
-            {grouped ? "Spielfolge – alle Hallen" : "Spielfolge"}
-          </option>
-          {grouped &&
-            hallNames.map((hall) => (
-              <option key={`sf:${hall}`} value={`info_spielfolge:${hall}`}>
-                Spielfolge – {hall}
-              </option>
-            ))}
-        </optgroup>
+        {!fern && (
+          <optgroup label="Spielfolge (nur LAN)">
+            <option value="info_spielfolge">
+              {grouped ? "Spielfolge – alle Hallen" : "Spielfolge"}
+            </option>
+            {grouped &&
+              hallNames.map((hall) => (
+                <option key={`sf:${hall}`} value={`info_spielfolge:${hall}`}>
+                  Spielfolge – {hall}
+                </option>
+              ))}
+          </optgroup>
+        )}
         {/* Werbe-Anzeige: rotierend oder Einzelbild. Wenn keine Werbe-
             bilder hinterlegt sind, ist die Gruppe deaktiviert (das HTML
             erlaubt `disabled` auf optgroup). Eine bereits zugewiesene
             ad_single-Datei taucht zusätzlich oben mit auf, damit die
             Auswahl sichtbar bleibt, selbst wenn die Datei zwischenzeitlich
             aus dem Pool entfernt wurde. */}
-        <optgroup label="Werbung" disabled={ads.length === 0}>
-          {ads.length === 0 ? (
+        {/* Der Slave-PC kennt die Bilder des Turnier-PCs nicht — dort gibt es
+            nur die Rotation. */}
+        <optgroup label="Werbung" disabled={!fern && ads.length === 0}>
+          {fern ? (
+            <option value="ad_rotation">Rotierend</option>
+          ) : ads.length === 0 ? (
             <option value="" disabled>
               — keine Werbebilder hinterlegt —
             </option>
@@ -1208,6 +1244,13 @@ function DeviceRow({
             </>
           )}
         </optgroup>
+        {/* Am Turnier-PC gewählte Anzeige, die es hier nicht zur Wahl gibt:
+            zeigen statt leer stehen lassen. */}
+        {fern && device.target && !FERNE_ZIELE.has(device.target.kind) && (
+          <option value={currentValue} disabled>
+            Am Turnier-PC gewählte Anzeige
+          </option>
+        )}
         {/* Kombi-Anzeige: mehrere Felder auf einem TV. Die aktuelle
             Kombi-Auswahl wird als eigene (selektierte) Option gezeigt;
             „Felder wählen…" öffnet den Dialog. Mind. 2 Felder nötig. */}

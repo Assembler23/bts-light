@@ -2,6 +2,8 @@
 
 - **Status:** accepted
 - **Datum:** 2026-08-25
+- **Geändert durch** [ADR 0112](0112-monitore-am-slave-pc-zuordnen.md): Träger ist Vorgabe;
+  schmaler Rückkanal für Monitore
 - Schreibt [ADR 0002](0002-ferne-halle-direkt-cloud-geraete.md) fort
   (dort „Weg B", aufgeschoben — hier die Transport-Hälfte davon)
 - Berührt [ADR 0017](0017-reconnect-ownership.md) und

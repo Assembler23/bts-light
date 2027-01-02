@@ -1376,9 +1376,14 @@ Vorbereitet für die **Transport-Bündelung** der fernen Halle
 die WebSockets seiner Geräte über **eine** Verbindung; jedes Gerät ist darin
 ein **Substrom**.
 
-> **Stand: beide Seiten stehen.** Der Slave nutzt die Route nur bei
-> ausdrücklichem Opt-in (`slave_mux.enabled`, Vorgabe **aus**) — ohne das
-> ändert sich im Betrieb nichts.
+> Der Slave nutzt die Route, solange `slave_mux.enabled` an ist — seit
+> v0.9.499 die Vorgabe (ADR 0112).
+
+**Daneben `POST /{ns}/monitor/auftrag`** (ADR 0112): Monitor der fernen Halle
+zuweisen, identifizieren, neu laden. Body `MonitorAuftragBody`, höchstens 4
+offene und 5 neue je Sekunde und Namespace, nur für Geräte mit Lebenszeichen
+am Relay und nur, wenn der Host `fernAuftraege` zugesagt hat. Antwort `200`
+oder ein Fehler mit `{"ok":false,"error":"…"}`.
 
 **Wire-Form** (`relay-proto`): Der Slave sendet `CarrierMsg` —
 `hello` (Fassung aushandeln), `streamOpen` (Gerät verbunden; `kind` ist
