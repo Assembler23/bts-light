@@ -226,7 +226,7 @@ async fn einmal(url: &str, key: &str, voice: &str, t: &TtsText) -> Result<Empfan
         .headers_mut()
         .insert("User-Agent", "bts-light".parse().expect("fester Wert"));
     let (mut ws, _) = match tokio::time::timeout(
-        crate::tts_text::netz::VERBINDUNGSFRIST * 2,
+        crate::tts_text::netz::VERBINDUNGSFRIST,
         tokio_tungstenite::connect_async(anfrage),
     )
     .await
@@ -318,7 +318,14 @@ pub async fn vertonen_ueber(
     }
     if start.elapsed() < ZWEITER_VERSUCH_BIS {
         tracing::warn!("OpenAI Realtime: Vorlesen wich vom Text ab, zweiter Versuch");
-        let zweit = einmal(url, key, voice, t).await?;
+        // Nicht als „verbindung" melden: Darauf begänne der Aufrufer ganz von
+        // vorn und bezahlte den ersten Lauf noch einmal.
+        let zweit = einmal(url, key, voice, t).await.map_err(|mut f| {
+            if f.kennwort == "verbindung" {
+                f.kennwort = "anfrage";
+            }
+            f
+        })?;
         if wortgetreu(&t.text, &zweit.transkript) {
             return Ok(wav(&zweit.pcm));
         }

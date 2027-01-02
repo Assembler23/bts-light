@@ -1742,6 +1742,29 @@ async fn unter_frist<S: Stimme>(
         .unwrap_or_else(|_| Err(crate::tts_text::netz::TtsFehler::frist(stimme.name())))
 }
 
+/// Vertont und wiederholt **einmal sofort**, wenn schon der Verbindungsaufbau
+/// scheiterte: In einem wackligen Hallennetz gelingt der nächste Aufbau meist
+/// (ADR 0105, Nachtrag 02.01.2027). Andere Fehler werden nicht wiederholt — ab
+/// der stehenden Verbindung kann der Anbieter die Anfrage schon berechnet
+/// haben. Die harte Frist des Aufrufers umschließt beide Versuche.
+async fn mit_zweitem_aufbau<S: Stimme>(
+    stimme: &S,
+    ssml: &str,
+    dir: Option<&std::path::Path>,
+    format: crate::tts_text::Format,
+) -> Result<Vertont, crate::tts_text::netz::TtsFehler> {
+    match stimme.vertone(ssml, dir, format).await {
+        Err(f) if f.kennwort == "verbindung" => {
+            tracing::info!(
+                dienst = stimme.dienst(),
+                "Cloud-Stimme: Verbindungsaufbau gescheitert, zweiter Versuch"
+            );
+            stimme.vertone(ssml, dir, format).await
+        }
+        erg => erg,
+    }
+}
+
 /// Ein Teil: bei gesetztem Merker nur aus dem Plattencache (Arbeitsspeicher-
 /// Treffer hat [`teile_zusammenbauen`] schon vorher eingesammelt), sonst
 /// übers Netz unter der Frist.
@@ -1758,7 +1781,12 @@ async fn teil_holen<'a, S: Stimme>(
             .and_then(|d| stimme.aus_plattencache(teil, d, Format::Wav24))
             .ok_or_else(|| crate::tts_text::netz::TtsFehler::gesperrt(stimme.name()));
     }
-    unter_frist(stimme, frist, stimme.vertone(teil, dir, Format::Wav24)).await
+    unter_frist(
+        stimme,
+        frist,
+        mit_zweitem_aufbau(stimme, teil, dir, Format::Wav24),
+    )
+    .await
 }
 
 /// Vertont eine geteilte Ansage (Spec `ansage-in-teilen`): jeder Teil als WAV
@@ -1977,7 +2005,12 @@ async fn ansage_vertonen_kern<S: Stimme>(
         TeileCache::Platte(d) => Some(d),
         TeileCache::Ram(_) => None,
     };
-    let v = unter_frist(stimme, lauf.frist, stimme.vertone(ssml, dir, Format::Mp3)).await?;
+    let v = unter_frist(
+        stimme,
+        lauf.frist,
+        mit_zweitem_aufbau(stimme, ssml, dir, Format::Mp3),
+    )
+    .await?;
     buchungen.push((
         if v.aus_cache { 0 } else { ansage_zeichen(ssml) },
         v.aus_cache,
@@ -7612,7 +7645,27 @@ pub async fn ansage_stimme_spielen(
     rate: f64,
 ) -> Result<crate::ansage_ton::Abspielbericht, String> {
     let gewaehlt = gewaehltes_ausgabegeraet(&state);
-    stimme_spielen_auf(segmente, lang, voice, rate, gewaehlt).await
+    let (abschnitte, zeichen) = (
+        segmente.len(),
+        segmente.iter().map(|s| s.chars().count()).sum::<usize>(),
+    );
+    let start = std::time::Instant::now();
+    let erg = stimme_spielen_auf(segmente, lang, voice, rate, gewaehlt).await;
+    // Nie der Ansagetext — nur Zahlen und feste Wörter. Damit lässt sich
+    // nachsehen, ob die Ersatzstimme zu Ende gesprochen hat.
+    tracing::info!(
+        abschnitte,
+        zeichen,
+        dauer_ms = start.elapsed().as_millis() as u64,
+        ausgang = match &erg {
+            Ok(b) if b.abgebrochen => "abgebrochen",
+            Ok(_) => "gespielt",
+            Err(_) => "gescheitert",
+        },
+        neu_geoeffnet = erg.as_ref().map(|b| b.neu_geoeffnet).unwrap_or(0),
+        "Ansage-Ton: Windows-Stimme"
+    );
+    erg
 }
 
 /// Kern von [`ansage_stimme_spielen`] ohne `State` — testbar.
@@ -13234,7 +13287,7 @@ mod ausfall_tests {
     }
 
     /// Gemini bekommt eine längere Frist; die Vertonung wartet genau so
-    /// lange und nicht die allgemeinen 4 s.
+    /// lange und nicht die allgemeine Frist.
     #[tokio::test(start_paused = true)]
     async fn eigene_frist_des_dienstes_gilt() {
         let dir = std::env::temp_dir();
@@ -13249,7 +13302,8 @@ mod ausfall_tests {
         assert_eq!(start.elapsed(), crate::tts_netzlage::GEMINI_FRIST);
     }
 
-    /// Nur Gemini hat die lange Frist; die anderen Dienste bleiben bei 4 s.
+    /// Nur Gemini hat die lange Frist; die anderen Dienste bleiben bei der
+    /// allgemeinen.
     #[test]
     fn nur_gemini_hat_die_lange_frist() {
         let k = || String::from("k");
@@ -13278,6 +13332,68 @@ mod ausfall_tests {
         ] {
             assert_eq!(z.harte_frist(), HARTE_FRIST);
         }
+    }
+
+    fn aufbau_fehler() -> TtsFehler {
+        let mut f = TtsFehler::inhalt("Test: keine Verbindung");
+        f.klasse = Klasse::Netz;
+        f.kennwort = "verbindung";
+        f
+    }
+
+    /// Turnier 02.01.2027: Ein einzelner gescheiterter Verbindungsaufbau wird
+    /// sofort wiederholt. Gelingt der zweite, spricht die Cloud-Stimme und der
+    /// Dienst wird nicht gesperrt.
+    #[tokio::test]
+    async fn gescheiterter_aufbau_wird_einmal_wiederholt() {
+        let dir = std::env::temp_dir();
+        let ssml = ansage("Name");
+        for teilen in [true, false] {
+            let erster = std::sync::atomic::AtomicBool::new(true);
+            let stimme = Attrappe::neu(move |_, _| {
+                if erster.swap(false, Ordering::SeqCst) {
+                    Antwort::Fehler(aufbau_fehler())
+                } else {
+                    Antwort::Wav
+                }
+            });
+            let lage = Mutex::new(Netzlage::default());
+            let (erg, pruefer) =
+                vertonen_mit_netzlage(&stimme, &lage, platte_auftrag(&ssml, teilen, &dir)).await;
+            assert!(erg.is_ok(), "teilen={teilen}");
+            assert!(!pruefer);
+            assert!(!lage.lock().unwrap().gestoert(HOST, now_ms()));
+            assert_eq!(stimme.aufrufe(), if teilen { 3 } else { 2 });
+        }
+    }
+
+    /// Scheitert auch der zweite Aufbau, ist der Dienst gesperrt. Andere
+    /// Netz-Fehler werden nicht wiederholt (die Anfrage kann schon kosten).
+    #[tokio::test]
+    async fn zweiter_gescheiterter_aufbau_sperrt_andere_fehler_nicht_wiederholt() {
+        let dir = std::env::temp_dir();
+        let ssml = ansage("Name");
+        for (fehler, aufrufe) in [
+            (aufbau_fehler(), 2),
+            (TtsFehler::aus_status("Test", 503, ""), 1),
+        ] {
+            let stimme = Attrappe::neu(move |_, _| Antwort::Fehler(fehler.clone()));
+            let lage = Mutex::new(Netzlage::default());
+            let (erg, pruefer) =
+                vertonen_mit_netzlage(&stimme, &lage, platte_auftrag(&ssml, false, &dir)).await;
+            assert!(erg.is_err());
+            assert!(pruefer);
+            assert!(lage.lock().unwrap().gestoert(HOST, now_ms()));
+            assert_eq!(stimme.aufrufe(), aufrufe);
+        }
+    }
+
+    /// Beide Aufbauten passen in die harte Frist und lassen Zeit zum Vertonen
+    /// (längste Vertonung im Turnier 02.01.2027: 3,9 s samt Aufbau).
+    #[test]
+    fn harte_frist_traegt_zwei_aufbauten() {
+        let rest = HARTE_FRIST - crate::tts_text::netz::VERBINDUNGSFRIST * 2;
+        assert!(rest >= std::time::Duration::from_secs(2));
     }
 
     /// K2: Nach einem Inhalt-Fehler der Teile kommt der Ganz-Versuch, nach

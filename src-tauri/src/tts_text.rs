@@ -303,12 +303,15 @@ pub mod netz {
     use std::sync::OnceLock;
     use std::time::Duration;
 
-    /// Frist für Verbindungsaufbau samt TLS. Gemessen (ADR 0105): Im guten
-    /// Netz steht die Verbindung nach höchstens 0,5 s. Sie deckt **nicht** die
+    /// Frist für **einen** Verbindungsaufbau samt TLS. Gemessen (ADR 0105): Im
+    /// guten Netz steht die Verbindung nach höchstens 0,5 s. Im Turnier
+    /// 02.01.2027 rissen in einer Halle 10 von 105 Aufbauten die frühere Frist
+    /// von 1,5 s, obwohl das Internet da war — daher 3 s und ein zweiter
+    /// Versuch (`commands::mit_zweitem_aufbau`). Sie deckt **nicht** die
     /// Gegenstelle, die eine Anfrage annimmt und dann schweigt — dafür gibt es
     /// die harte Frist um die ganze Vertonung (`tts_netzlage::HARTE_FRIST`,
     /// bei Gemini `GEMINI_FRIST`).
-    pub const VERBINDUNGSFRIST: Duration = Duration::from_millis(1500);
+    pub const VERBINDUNGSFRIST: Duration = Duration::from_secs(3);
 
     /// Gesamtfrist einer einzelnen Anfrage, wo keine harte Frist von außen
     /// greift („Dienste prüfen").

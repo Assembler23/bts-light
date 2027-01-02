@@ -946,7 +946,7 @@ Stimme die Namen **nativ** spricht. Ablauf:
   Backend** (aus `AppConfig.azure_tts`). Antwort = MP3 (Base64) → Web Audio spielt es nach dem Gong.
 - **Cache:** MP3 je SSML-Hash unter `app_data_dir/tts-cache/` → Wiederholungen/„nochmal aufrufen"
   kosten kein Netz/Geld.
-- **Fallback:** Azure aus / kein Key / Netzfehler (seit v0.9.443 nach höchstens 4 s, danach sofort —
+- **Fallback:** Azure aus / kein Key / Netzfehler (seit v0.9.500 nach höchstens 8 s, danach sofort —
   siehe [Ansage ohne Internet](#ansage-ohne-internet-seit-v09443)) → nahtlos die lokale Web-Speech-Ansage (mit Wörterbuch
   + Regel-Umschrift). Nie stumm, nie blockierend — aber **sichtbar**: jeder Azure→Web-Speech-Rückfall
   setzt über `reportAzureFallback` (`src/state/azureStatus.ts`) den App-weiten
@@ -989,17 +989,21 @@ Stimme die Namen **nativ** spricht. Ablauf:
 ## Ansage ohne Internet (seit v0.9.443)
 
 Fällt in der Halle das Internet aus, hängt die Ansage nicht mehr: Nach
-höchstens **4 Sekunden** spricht die Ersatzstimme (Windows-Stimme), und bis
+höchstens **8 Sekunden** spricht die Ersatzstimme (Windows-Stimme), und bis
 der Sprachdienst wieder antwortet, spricht sie **sofort** — ohne erneutes
 Warten. Spec: [features/ansage-offline-stimme.md](features/ansage-offline-stimme.md)
 (Abschnitt E1), [ADR 0105](adr/0105-ansage-ausfall-erkennung-und-rueckfall-im-kern.md).
 
 - **Harte Frist:** Die ganze Vertonung einer Ansage — alle Teile und ein
-  etwaiger zweiter Versuch zusammen — darf 4 s dauern, bei Gemini 10 s (seit
-  v0.9.444). Ein Verbindungsaufbau bekommt höchstens 1,5 s.
-  <!-- pruef: "HARTE_FRIST: Duration = Duration::from_secs(4)" in src-tauri/src/tts_netzlage.rs -->
+  etwaiger zweiter Versuch zusammen — darf 8 s dauern (bis v0.9.499: 4 s), bei Gemini, OpenRouter
+  und OpenAI Realtime 10 s. Ein Verbindungsaufbau bekommt höchstens 3 s
+  (bis v0.9.499: 1,5 s).
+- **Zweiter Versuch:** Scheitert der Verbindungsaufbau, versucht bts-light es
+  sofort noch einmal (seit v0.9.500). Erst wenn auch der scheitert, spricht
+  die Ersatzstimme und der Dienst gilt als ausgefallen.
+  <!-- pruef: "HARTE_FRIST: Duration = Duration::from_secs(8)" in src-tauri/src/tts_netzlage.rs -->
   <!-- pruef: "GEMINI_FRIST: Duration = Duration::from_secs(10)" in src-tauri/src/tts_netzlage.rs -->
-  <!-- pruef: "VERBINDUNGSFRIST: Duration = Duration::from_millis(1500)" in src-tauri/src/tts_text.rs -->
+  <!-- pruef: "VERBINDUNGSFRIST: Duration = Duration::from_secs(3)" in src-tauri/src/tts_text.rs -->
 - **Der Merker:** Scheitert die Vertonung an der Leitung (keine Verbindung,
   keine Antwort, Frist abgelaufen, Störung beim Dienst mit HTTP 5xx), merkt
   sich bts-light den Dienst. Solange gehen nur Ansagen an den Dienst, die
@@ -1026,8 +1030,8 @@ Warten. Spec: [features/ansage-offline-stimme.md](features/ansage-offline-stimme
   und gebucht. Ein Teil, den der Dienst erst im Moment des Abbruchs fertig
   hatte, kommt nicht mehr an — er ist beim Anbieter womöglich bezahlt, steht
   aber nicht im Zähler und wird beim nächsten Mal erneut vertont.
-- **Gemini (seit v0.9.444):** Gemini braucht für eine Ansage oft länger als
-  4 s und hat deshalb eine eigene Frist von 10 s. Fällt das Internet aus,
+- **Gemini (seit v0.9.444):** Gemini braucht für eine Ansage oft lange
+  und hat deshalb eine eigene Frist von 10 s. Fällt das Internet aus,
   dauert die erste Ansage mit Gemini entsprechend bis zu 10 s, bevor die
   Ersatzstimme spricht; danach greift der Merker wie bei den anderen Diensten.
   Ob 10 s im Turnier immer reichen, ist ungemessen — vor einem Turnier
@@ -1106,7 +1110,7 @@ Einrichten nicht ihre Stimme.
     erste Versuch unter 4 s blieb); weicht auch das ab, spricht für diese
     Ansage die Ersatzstimme, und das Log meldet „Vorlesen wich vom Text ab".
     Nur wörtlich gelesene Ansagen kommen in den Cache.
-  - **Zeitlimit** wie bei Gemini 10 s statt 4 s (Verbindungsaufbau plus
+  - **Zeitlimit** wie bei Gemini 10 s statt 8 s (Verbindungsaufbau plus
     ganze Antwort).
   - **Kosten:** Audio-Ausgabe 20 $ statt 12 $ je Million Token (Text gleich);
     Wiederholungen kommen wie immer aus dem Cache.

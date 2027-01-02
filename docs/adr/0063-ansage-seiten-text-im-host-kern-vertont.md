@@ -48,7 +48,7 @@ Halle zu sprechen. Ansagen enthalten Spielernamen.
 ## Konsequenzen
 
 - Ohne laufende Desktop-Oberfläche entsteht nichts; der Feed meldet das
-  (`renderer_weg`, 10 s ohne Lebenszeichen).
+  (`renderer_weg`, 30 s ohne Lebenszeichen; bis v0.9.499 10 s).
 - Ohne Azure liefert der PC bis zur Offline-Stimme (Etappe E3) kein Audio;
   die Seite spricht mit der Gerätestimme oder gibt nur den Gong und meldet
   keine Präsenz.

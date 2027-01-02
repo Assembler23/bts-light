@@ -293,3 +293,23 @@ Der Nutzer hat entschieden: Gemini bekommt eine eigene harte Frist von **10 s**
 (`tts_netzlage::GEMINI_FRIST`, halb so lang wie die Anfragefrist von 20 s). Umgesetzt als Methode
 `harte_frist()` am Trait `Stimme`; die Frontend-Sicherung folgt mit 10,5 s
 (`vertonungFristMs`). Preis: Im Ausfall wartet die erste Gemini-Ansage bis zu 10 s. Ungemessen.
+
+## Nachtrag 02.01.2027: 3 s je Aufbau, ein zweiter Versuch, harte Frist 8 s (v0.9.500)
+
+**Befund aus einem Turnier mit zwei Hallen.** In der fernen Halle scheiterten 10 von 105 neuen
+Verbindungen zu OpenAI, alle genau an der Verbindungsfrist von 1,5 s; der Prüfer erreichte den Host
+beim nächsten Takt meist wieder. Wegen der Sperre (mindestens 15 s) traf es sechsmal auch die
+nächste Ansage: 16 von 114 Ansagen kamen von der Ersatzstimme, obwohl das Internet da war. In der
+Haupthalle passierte das nur bei einem echten Internetausfall. „Hat Abstand" galt also nur im guten Netz.
+
+**Entscheidung.** Ein Verbindungsaufbau bekommt 3 s. Scheitert er, folgt sofort ein zweiter; erst
+danach gilt der Dienst als ausgefallen. Wiederholt wird nur der Aufbau, nie eine abgeschickte
+Anfrage — die kann schon berechnet sein. Die harte Frist steigt auf 8 s: zwei Aufbauten plus
+mindestens 2 s zum Vertonen. Gemini, OpenRouter und OpenAI Realtime bleiben bei 10 s.
+
+**Preis.** Bei einem echten Ausfall ist es vor der ersten Ansage bis zu 6 s still (Aufbau scheitert
+zweimal), bei einer schweigenden Gegenstelle 8 s. Die folgenden Ansagen warten wie bisher nicht.
+Der Zielwert „höchstens 5 s" der Spec gilt damit nicht mehr.
+
+**Mitbehoben.** Die Sicherung im Programmfenster brach OpenAI Realtime nach 4,5 s ab, obwohl der
+Kern 10 s erlaubt (`vertonungFristMs` kannte nur die Art des Dienstes).

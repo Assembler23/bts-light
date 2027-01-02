@@ -138,6 +138,20 @@ check(
     readFileSync(new URL("../src-tauri/src/commands.rs", import.meta.url), "utf8"),
   ),
 );
+check(
+  "OpenAI Realtime bekommt die lange Frist",
+  vertonungFristMs("openai", "openai_realtime") === VERTONUNG_FRIST_GEMINI_MS,
+);
+check(
+  "OpenAI (alter Weg) bleibt bei der kurzen Frist",
+  vertonungFristMs("openai", "openai") === VERTONUNG_FRIST_MS,
+);
+check(
+  "der Ansageweg reicht den Dienst an die Frist weiter",
+  /vertonungFristMs\(dienstArt\(azure\?\.dienst\), azure\?\.dienst\)/.test(
+    readFileSync(new URL("../src/io/announcer.ts", import.meta.url), "utf8"),
+  ),
+);
 for (const art of ["azure", "elevenlabs", "openai", undefined]) {
   check(`${art} bleibt bei der kurzen Frist`, vertonungFristMs(art) === VERTONUNG_FRIST_MS);
 }
