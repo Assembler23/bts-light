@@ -30,6 +30,7 @@ on:
       - "src-tauri/assets/monitor.html"
       - "src-tauri/assets/tl.html"
       - "src-tauri/assets/overview.html"
+      - "src-tauri/assets/combo.html"
       - "src-tauri/assets/preparation.html"
       - "src-tauri/assets/ad.html"
       - "src-tauri/assets/tafel.html"

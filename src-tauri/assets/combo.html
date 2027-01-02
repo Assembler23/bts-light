@@ -289,6 +289,12 @@ body.vertical .vset.current { color: #fbbf24; }
 
   var params = new URLSearchParams(location.search);
 
+  // Basis-Pfad aus der eigenen Adresse: im LAN "/" (Seite unter /combo), in
+  // der Cloud "/bts-relay/<ns>/" (Seite unter <BASE>info/combo). Hinter der
+  // Slave-Bruecke der fernen Halle "/" mit der Seite unter /info/combo.
+  var SEITE = location.pathname.replace(/\/+$/, '');
+  var BASE = SEITE.replace(/(info\/)?combo$/, '');
+
   // Pivot-Rotation per URL-Parameter.
   var rotate = (params.get('rotate') || '0').replace(/[^0-9]/g, '');
   if (rotate === '90' || rotate === '180' || rotate === '270') {
@@ -334,7 +340,7 @@ body.vertical .vset.current { color: #fbbf24; }
             return '[' + new Date(e.t).toISOString() + '] ' + e.level + ' ' + e.event
               + (e.d !== undefined ? ' ' + JSON.stringify(e.d) : '');
           }).join('\n') + '\n';
-      fetch('/pi-log?device=' + encodeURIComponent(mlogDevice()), {
+      fetch(BASE + 'pi-log?device=' + encodeURIComponent(mlogDevice()), {
         method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true,
       }).catch(function () {});
     } catch (x) {}
@@ -697,7 +703,7 @@ function turnierTimerAnzeige(opt) {
     img.className = 'flag';
     var code = (nat || '').trim().toUpperCase();
     if (code) {
-      img.src = '/flags/' + encodeURIComponent(code) + '.svg';
+      img.src = BASE + 'flags/' + encodeURIComponent(code) + '.svg';
       img.onerror = function () { img.classList.add('hidden'); };
     } else {
       img.classList.add('hidden');
@@ -756,7 +762,7 @@ function turnierTimerAnzeige(opt) {
 
   // ── Live-Poll ───────────────────────────────────────────────────────
   function stateUrl() {
-    var u = '/combo/state?courts=' + encodeURIComponent(courtsParam);
+    var u = SEITE + '/state?courts=' + encodeURIComponent(courtsParam);
     if (deviceId) u += '&device=' + encodeURIComponent(deviceId);
     return u;
   }
@@ -858,7 +864,7 @@ function turnierTimerAnzeige(opt) {
     if (!deviceId) return;
     if (checkLaeuft) return;
     checkLaeuft = true;
-    abrufMitFrist('/monitor/state?device=' + encodeURIComponent(deviceId) + '&src=check', { cache: 'no-store' }, function (r) { return r.ok ? r.json() : null; })
+    abrufMitFrist(BASE + 'monitor/state?device=' + encodeURIComponent(deviceId) + '&src=check', { cache: 'no-store' }, function (r) { return r.ok ? r.json() : null; })
       .then(function (s) {
         checkLaeuft = false;
         if (!s) return;
@@ -868,9 +874,10 @@ function turnierTimerAnzeige(opt) {
         // Navigation ab). Erst Reassignment prüfen + früh raus …
         if (s.redirectTo) {
           noRedirectPolls = 0;
-          if (!currentUrlMatches(s.redirectTo)) {
-            var sep = s.redirectTo.indexOf('?') >= 0 ? '&' : '?';
-            navigateWithRotate(s.redirectTo + sep + 'device=' + encodeURIComponent(deviceId));
+          var ziel = BASE + String(s.redirectTo).replace(/^\//, '');
+          if (!currentUrlMatches(ziel)) {
+            var sep = ziel.indexOf('?') >= 0 ? '&' : '?';
+            navigateWithRotate(ziel + sep + 'device=' + encodeURIComponent(deviceId));
             return;
           }
         } else {
@@ -880,7 +887,7 @@ function turnierTimerAnzeige(opt) {
           if (++noRedirectPolls < DEASSIGN_AFTER) return;
           mlog('info', 'deassign_to_monitor', { polls: noRedirectPolls });
           uploadMonitorLog();
-          navigateWithRotate('/monitor?device=' + encodeURIComponent(deviceId));
+          navigateWithRotate(BASE + 'monitor?device=' + encodeURIComponent(deviceId));
           return;
         }
         // … wir bleiben auf dieser Seite → Fernbefehl behandeln. Dieser Poll
@@ -941,7 +948,7 @@ function turnierTimerAnzeige(opt) {
    den Markern hält scripts/test-ansage-kern.mjs wortgleich zu src/io/. */
 (function () {
 "use strict";
-var ANSAGE_BASIS = "/";
+var ANSAGE_BASIS = location.pathname.replace(/(info\/)?combo\/?$/, '');
 if (!/[?&]ansage(=|&|$)/.test(location.search)) return;
 
 /* <ansageSeite.mjs> */

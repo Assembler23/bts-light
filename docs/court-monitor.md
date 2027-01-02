@@ -1253,9 +1253,15 @@ Pi, der in der Halle ansagt, verstummt, solange er die Spielfolge zeigt.
 
 Mehrere Felder auf einem TV (bis zu 3), als Bänder über- oder nebeneinander —
 **je Gerät wählbar** (siehe unten). Datenquelle ist `/combo/state` —
-derselbe `overview()`-Stand wie die Einzelanzeige. **Nur LAN:** der Relay
-transportiert nur Einzelfeld-Zuweisungen, Kombi-Monitore laufen daher über
-den Turnier-PC.
+derselbe `overview()`-Stand wie die Einzelanzeige.
+
+**Auch über die Cloud und in der fernen Halle** (seit 02.01.2027, allein im
+Relay): Der Relay liefert dieselbe Seite unter `/{ns}/info/combo` und den Stand
+unter `/{ns}/info/combo/state`. Der Pfad liegt bewusst unter `/info/`, weil die
+Slave-Brücke nur `/info/*` durchreicht — so braucht weder der Turnier-PC noch
+der Slave-PC ein Update. Die Seite leitet ihren Basis-Pfad aus der eigenen
+Adresse ab. **Grenze:** Die Ausrichtung je Gerät (unten) kennt nur der
+Turnier-PC; über die Cloud stehen die Felder immer übereinander.
 
 ### Ausrichtung je Gerät (seit v0.9.270)
 

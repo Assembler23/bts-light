@@ -478,7 +478,9 @@ bei ≥2 Hallen keine Ansage-Halle gewählt ist (sonst sagt er beide an).
   ein Tablet auf ein Halle-A-Feld umstellen — abgemildert durch das
   Hallen-Präfix im Feld-Label („Halle 2 · 6").
 
-- **Noch offen (B1b/B2):** Cloud-**Info-/Kombi-Monitore** und die
+- **Kombi-Monitore** gehen seit 02.01.2027 auch über die Cloud
+  ([court-monitor.md](court-monitor.md), „Kombi-Anzeige“).
+- **Noch offen (B1b/B2):** weitere Cloud-**Info-Monitore** und die
   **Slave-seitige TV-/Geräte-Zuweisung** der fernen Halle (Pi-Kiosk aus Halle B
   zuweisen/identify/reload — heute master-only; braucht ein hallen-begrenztes
   `MonitorControl`-Merge im Relay). Siehe `docs/features/multihall-cloud-plan.md`.
