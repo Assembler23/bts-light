@@ -89,6 +89,12 @@ const AD_HTML: &str = include_str!("../../src-tauri/assets/ad.html");
 /// `<BASE>health`; läuft also unter `/{ns}/info/overview` gegen `/{ns}/health`.
 const OVERVIEW_HTML: &str = include_str!("../../src-tauri/assets/overview.html");
 
+/// Die Kombi-Anzeige (bis zu drei Felder als Bänder) – dieselbe Datei wie im
+/// LAN. Im Cloud-Modus liegt sie unter `/{ns}/info/combo` statt `/combo`: Die
+/// Slave-Brücke der fernen Halle reicht `/info/*` durch, `/combo` nicht — so
+/// geht die Kombi dort auch mit einem älteren bts-light am Slave-PC.
+const COMBO_HTML: &str = include_str!("../../src-tauri/assets/combo.html");
+
 /// Die Anzeige-Hülle fürs Tablet – dieselbe Datei wie in der bts-light-App
 /// (Spec zaehltafel-anzeige-huelle). Platzhalter wie Tablet/Monitor.
 const ANZEIGE_HTML: &str = include_str!("../../src-tauri/assets/anzeige.html");
@@ -1792,6 +1798,8 @@ fn router(broker: Broker, tl_an: bool) -> Router {
         .route("/{ns}/info/preparation/state", get(preparation_state))
         .route("/{ns}/info/ad", get(ad_page))
         .route("/{ns}/info/overview", get(overview_page))
+        .route("/{ns}/info/combo", get(combo_page))
+        .route("/{ns}/info/combo/state", get(combo_state))
         .route("/{ns}/health", get(overview_health))
         .route("/{ns}/pairing-code", post(pairing_code_create))
         .route("/pair/{code}", get(pairing_resolve))
@@ -2306,10 +2314,11 @@ async fn monitor_device_state(
             s
         }
         // Nur auf Ziele umleiten, die der Relay auch WIRKLICH ausliefert —
-        // Court-Übersicht, „In Vorbereitung" und „Werbung" (Rotation). Die
+        // Court-Übersicht, „In Vorbereitung", „Werbung" (Rotation) und die
+        // Kombi (eigener Arm, eigener Pfad). Die
         // Zähltafel wird ebenfalls serviert — sie läuft aber über den
         // Court-Arm, weil sie den Feld-Stand braucht. Würden wir pauschal
-        // `redirect_path()` nehmen, landete ein Sieger-/Kombi-Monitor (oder
+        // `redirect_path()` nehmen, landete ein Sieger-Monitor (oder
         // Werbe-Einzelbild, das dateinamenbasiert ist und der Relay per Index
         // nicht auflöst) im Cloud auf einer 404-Seite ohne JS und damit ohne
         // Selbstheilung (schlimmer als die Kopplungs-Seite, die weiterpollt).
@@ -2325,6 +2334,14 @@ async fn monitor_device_state(
             let mut s = unassigned_state(&q.device);
             s.unassigned = false;
             s.redirect_to = t.redirect_path();
+            s
+        }
+        // Kombi: dieselbe Seite wie im LAN, aber unter `/info/combo`
+        // (Begründung an `COMBO_HTML`).
+        Some(t @ relay_proto::MonitorTarget::CourtCombo { .. }) => {
+            let mut s = unassigned_state(&q.device);
+            s.unassigned = false;
+            s.redirect_to = t.redirect_path().map(|p| format!("/info{p}"));
             s
         }
         Some(_) | None => unassigned_state(&q.device),
@@ -3168,6 +3185,124 @@ async fn overview_page(Path(ns): Path<String>) -> impl IntoResponse {
         return (StatusCode::NOT_FOUND, "Unbekannter Namespace").into_response();
     }
     ([(header::CACHE_CONTROL, "no-store")], Html(OVERVIEW_HTML)).into_response()
+}
+
+/// Die Kombi-Anzeige im Cloud-Modus (HTML). Dieselbe Datei wie im LAN; sie
+/// holt ihre Daten unter `<eigener Pfad>/state`.
+async fn combo_page(Path(ns): Path<String>) -> impl IntoResponse {
+    if !valid_namespace(&ns) {
+        return (StatusCode::NOT_FOUND, "Unbekannter Namespace").into_response();
+    }
+    ([(header::CACHE_CONTROL, "no-store")], Html(COMBO_HTML)).into_response()
+}
+
+/// Query der Kombi-Anzeige: `courts=1,2,3`.
+#[derive(serde::Deserialize)]
+struct ComboQuery {
+    #[serde(default)]
+    courts: String,
+}
+
+/// Höchstens so viele Felder zeigt eine Kombi-Anzeige (wie am LAN-Server).
+const MAX_KOMBI_FELDER: usize = 3;
+
+/// Aufschlag aus dem Tablet-Zustand: Team 1/2 und — falls bekannt — der
+/// Spieler im Team. Dieselbe Ableitung wie `TabletState::overview` im LAN.
+fn aufschlag_aus_stand(v: &serde_json::Value) -> Option<(u8, Option<u64>)> {
+    if let Some(s) = v.get("serving").filter(|s| !s.is_null()) {
+        let team = if s.get("team")?.as_str()? == "a" {
+            1
+        } else {
+            2
+        };
+        return Some((team, s.get("index").and_then(|i| i.as_u64())));
+    }
+    let seite = v.get("servingSide")?.as_str()?;
+    let team_a = v.get("teamOnSide")?.get("a")?.as_str()?;
+    Some((if seite == team_a { 1 } else { 2 }, None))
+}
+
+/// Ein Feld in der Form, die `combo.html` liest (wie `CourtOverview` im LAN).
+/// Baut auf dem Stand des Einzelfeld-Monitors auf, damit Namen, Flaggen-
+/// Schalter und Satzstand nicht auseinanderlaufen. `None` = Feld unbekannt.
+fn kombi_feld(namespace: &Namespace, court_id: i64) -> Option<serde_json::Value> {
+    let feld = namespace.courts.iter().find(|c| c.id == court_id)?;
+    let s = build_monitor_state(namespace, court_id);
+    let stand: Option<serde_json::Value> = s
+        .court_state
+        .as_deref()
+        .and_then(|cs| serde_json::from_str(cs).ok());
+    let aufschlag = stand.as_ref().and_then(aufschlag_aus_stand);
+    let pause = stand
+        .as_ref()
+        .and_then(|v| v.get("pause"))
+        .filter(|p| !p.is_null());
+    let m = s.match_info.as_ref();
+    let namen = |t: &[MonitorPlayer]| t.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    let nationen = |t: &[MonitorPlayer]| {
+        t.iter()
+            .map(|p| p.nationality.clone().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    Some(serde_json::json!({
+        "court_id": court_id,
+        "court": feld.label,
+        "match_id": m.map(|m| m.match_id).unwrap_or(0),
+        "match_name": m.map(|m| m.event_label.clone()).unwrap_or_default(),
+        "team1": m.map(|m| namen(&m.team1)).unwrap_or_default(),
+        "team2": m.map(|m| namen(&m.team2)).unwrap_or_default(),
+        "team1_nationalities": m.map(|m| nationen(&m.team1)).unwrap_or_default(),
+        "team2_nationalities": m.map(|m| nationen(&m.team2)).unwrap_or_default(),
+        "team1_seed": m.and_then(|m| m.team1_seed.clone()),
+        "team2_seed": m.and_then(|m| m.team2_seed.clone()),
+        "sets": m.map(|m| m.sets.clone()).unwrap_or_default(),
+        "serving_team": aufschlag.map(|(t, _)| t),
+        "serving_player": aufschlag.and_then(|(_, p)| p),
+        "pause": pause,
+    }))
+}
+
+/// Datenquelle der Kombi-Anzeige im Cloud-Modus: die in `?courts=` genannten
+/// Felder in dieser Reihenfolge, ohne Doppelte, höchstens drei. Unbekannte
+/// Felder fehlen. `vertical` bleibt `null` — die Ausrichtung je Gerät
+/// (ADR 0049) kennt nur der Turnier-PC; die Seite bleibt bei ihrem Startwert.
+async fn combo_state(
+    State(broker): State<Broker>,
+    Path(ns): Path<String>,
+    Query(q): Query<ComboQuery>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if !valid_namespace(&ns) {
+        return (StatusCode::NOT_FOUND, "Unbekannter Namespace").into_response();
+    }
+    let mut ids: Vec<i64> = Vec::new();
+    for id in q.courts.split(',').filter_map(|s| s.trim().parse().ok()) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+        if ids.len() >= MAX_KOMBI_FELDER {
+            break;
+        }
+    }
+    let map = broker.namespaces.lock().await;
+    let jetzt = now_ms();
+    if let Some(antwort) = sperre(anzeige_lage(map.get(&ns), jetzt, broker.start_ms), &headers) {
+        return antwort;
+    }
+    let namespace = map.get(&ns);
+    let felder: Vec<serde_json::Value> = namespace
+        .map(|n| ids.iter().filter_map(|&id| kombi_feld(n, id)).collect())
+        .unwrap_or_default();
+    let mut rumpf = serde_json::json!({
+        "courts": felder,
+        "serverNowMs": jetzt,
+        "vertical": null,
+    });
+    if let Some(t) = namespace.and_then(|n| n.turnier_timer.as_ref()) {
+        rumpf["turnierTimer"] = serde_json::json!(t);
+    }
+    drop(map);
+    ([(header::CACHE_CONTROL, "no-store")], Json(rumpf)).into_response()
 }
 
 /// Query der Cloud-Übersicht: optional ein einzelnes Feld (Spec
@@ -9217,7 +9352,7 @@ mod tests {
         n.host_weg_seit = Some(now_ms() - ms);
     }
 
-    /// Ruft die fünf Stand-Routen ab; liefert je Route Status und Rumpf.
+    /// Ruft die sechs Stand-Routen ab; liefert je Route Status und Rumpf.
     async fn stand_routen(
         broker: &Broker,
         ns: &str,
@@ -9258,6 +9393,16 @@ mod tests {
                 )
                 .await
                 .into_response(),
+            ),
+            (
+                "info/combo/state",
+                combo_state(
+                    State(broker.clone()),
+                    Path(ns.to_string()),
+                    Query(ComboQuery { courts: "5".into() }),
+                    headers.clone(),
+                )
+                .await,
             ),
             (
                 "preparation/state",
@@ -12666,6 +12811,12 @@ mod tests {
             "pi-tafel".to_string(),
             relay_proto::MonitorTarget::court_tafel(5),
         );
+        targets.insert(
+            "pi-kombi".to_string(),
+            relay_proto::MonitorTarget::CourtCombo {
+                court_ids: vec![5, 7],
+            },
+        );
         let control = relay_proto::MonitorControl {
             assignments: std::collections::HashMap::new(),
             targets,
@@ -12725,6 +12876,14 @@ mod tests {
         let sf = read_state("pi-spielfolge").await;
         assert!(sf["redirectTo"].is_null());
         assert_eq!(sf["unassigned"], serde_json::json!(true));
+
+        // Kombi → unter `/info/`, damit die Slave-Brücke sie durchreicht.
+        let kombi = read_state("pi-kombi").await;
+        assert_eq!(
+            kombi["redirectTo"],
+            serde_json::json!("/info/combo?courts=5,7")
+        );
+        assert_eq!(kombi["unassigned"], serde_json::json!(false));
 
         let tafel = read_state("pi-tafel").await;
         assert_eq!(tafel["redirectTo"], serde_json::json!("/court/5/tafel"));
@@ -13476,6 +13635,55 @@ mod tests {
         }
         register_host(&broker, ns, &host).await;
         (broker, host, host_rx)
+    }
+
+    async fn hole_kombi(broker: &Broker, ns: &str, courts: &str) -> serde_json::Value {
+        let r = combo_state(
+            State(broker.clone()),
+            Path(ns.into()),
+            Query(ComboQuery {
+                courts: courts.into(),
+            }),
+            axum::http::HeaderMap::new(),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(r.into_body(), 65536).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn kombi_liefert_felder_in_reihenfolge_mit_stand_aufschlag_und_pause() {
+        let ns = test_ns();
+        let (broker, _host, _rx) = broker_mit_uebersicht(&ns).await;
+        {
+            let mut map = broker.namespaces.lock().await;
+            let n = map.get_mut(&ns).unwrap();
+            n.court_scores
+                .insert(101, vec![relay_proto::SetAb { a: 21, b: 18 }]);
+            n.court_state.insert(
+                101,
+                r#"{"serving":{"team":"b","index":1},"pause":{"kind":"game","endsAt":17}}"#.into(),
+            );
+        }
+        // Reihenfolge der Adresse, Doppelte und Unbekannte fallen weg.
+        let v = hole_kombi(&broker, &ns, "102,101,102,999").await;
+        let felder = v["courts"].as_array().unwrap();
+        assert_eq!(felder.len(), 2);
+        assert_eq!(felder[0]["court_id"], 102);
+        assert_eq!(felder[0]["match_id"], 0, "freies Feld");
+        assert_eq!(felder[1]["court"], "1");
+        assert_eq!(felder[1]["match_id"], 7);
+        assert!(!felder[1]["team1"].as_array().unwrap().is_empty());
+        assert_eq!(felder[1]["sets"][0]["a"], 21);
+        assert_eq!(felder[1]["serving_team"], 2);
+        assert_eq!(felder[1]["serving_player"], 1);
+        assert_eq!(felder[1]["pause"]["kind"], "game");
+        assert!(v["vertical"].is_null());
+        assert!(v["serverNowMs"].as_u64().unwrap() > 0);
+
+        let leer = hole_kombi(&broker, &ns, "abc").await;
+        assert_eq!(leer["courts"].as_array().unwrap().len(), 0);
     }
 
     /// Wie oft die Übersicht seit Beginn gebaut wurde.
