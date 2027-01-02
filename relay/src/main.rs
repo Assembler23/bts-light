@@ -3201,6 +3201,22 @@ async fn combo_page(Path(ns): Path<String>) -> impl IntoResponse {
 struct ComboQuery {
     #[serde(default)]
     courts: String,
+    #[serde(default)]
+    device: Option<String>,
+}
+
+/// Übergangslösung: Geräte, deren Kombi-Felder NEBENEINANDER stehen sollen,
+/// eine Geräte-ID je Zeile. Der Turnier-PC überträgt die Ausrichtung je Gerät
+/// (ADR 0049) noch nicht; bis dahin trägt der Betreiber sie hier ein. Die
+/// Datei wird bei jedem Abruf gelesen, eine Änderung wirkt also sofort und
+/// ohne Neustart (der alle Cloud-Geräte trennte).
+const KOMBI_NEBENEINANDER_DATEI: &str = "/opt/bts-relay/kombi-nebeneinander.txt";
+
+/// Steht das Gerät in der Liste? `None` = nein — die Seite bleibt dann bei
+/// ihrem Startwert, wie ohne Datei.
+fn kombi_nebeneinander(liste: &str, geraet: Option<&str>) -> Option<bool> {
+    let geraet = geraet.filter(|g| !g.is_empty())?;
+    liste.lines().any(|z| z.trim() == geraet).then_some(true)
 }
 
 /// Höchstens so viele Felder zeigt eine Kombi-Anzeige (wie am LAN-Server).
@@ -3264,8 +3280,8 @@ fn kombi_feld(namespace: &Namespace, court_id: i64) -> Option<serde_json::Value>
 
 /// Datenquelle der Kombi-Anzeige im Cloud-Modus: die in `?courts=` genannten
 /// Felder in dieser Reihenfolge, ohne Doppelte, höchstens drei. Unbekannte
-/// Felder fehlen. `vertical` bleibt `null` — die Ausrichtung je Gerät
-/// (ADR 0049) kennt nur der Turnier-PC; die Seite bleibt bei ihrem Startwert.
+/// Felder fehlen. `vertical` kommt aus [`KOMBI_NEBENEINANDER_DATEI`], sonst
+/// `null` — dann bleibt die Seite bei ihrem Startwert (übereinander).
 async fn combo_state(
     State(broker): State<Broker>,
     Path(ns): Path<String>,
@@ -3284,6 +3300,11 @@ async fn combo_state(
             break;
         }
     }
+    // Vor dem Schloss lesen: Ein Dateizugriff darf die anderen nicht aufhalten.
+    let vertical = kombi_nebeneinander(
+        &std::fs::read_to_string(KOMBI_NEBENEINANDER_DATEI).unwrap_or_default(),
+        q.device.as_deref(),
+    );
     let map = broker.namespaces.lock().await;
     let jetzt = now_ms();
     if let Some(antwort) = sperre(anzeige_lage(map.get(&ns), jetzt, broker.start_ms), &headers) {
@@ -3296,7 +3317,7 @@ async fn combo_state(
     let mut rumpf = serde_json::json!({
         "courts": felder,
         "serverNowMs": jetzt,
-        "vertical": null,
+        "vertical": vertical,
     });
     if let Some(t) = namespace.and_then(|n| n.turnier_timer.as_ref()) {
         rumpf["turnierTimer"] = serde_json::json!(t);
@@ -9399,7 +9420,10 @@ mod tests {
                 combo_state(
                     State(broker.clone()),
                     Path(ns.to_string()),
-                    Query(ComboQuery { courts: "5".into() }),
+                    Query(ComboQuery {
+                        courts: "5".into(),
+                        device: None,
+                    }),
                     headers.clone(),
                 )
                 .await,
@@ -13643,6 +13667,7 @@ mod tests {
             Path(ns.into()),
             Query(ComboQuery {
                 courts: courts.into(),
+                device: None,
             }),
             axum::http::HeaderMap::new(),
         )
@@ -13650,6 +13675,18 @@ mod tests {
         assert_eq!(r.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(r.into_body(), 65536).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[test]
+    fn kombi_nebeneinander_nur_fuer_geraete_der_liste() {
+        let liste = "pi-1\r\n pi-2 \n\n";
+        assert_eq!(kombi_nebeneinander(liste, Some("pi-1")), Some(true));
+        assert_eq!(kombi_nebeneinander(liste, Some("pi-2")), Some(true));
+        // Kein Teiltreffer, keine Leerzeile als Gerät, ohne Datei keine Aussage.
+        assert_eq!(kombi_nebeneinander(liste, Some("pi-")), None);
+        assert_eq!(kombi_nebeneinander(liste, Some("")), None);
+        assert_eq!(kombi_nebeneinander(liste, None), None);
+        assert_eq!(kombi_nebeneinander("", Some("pi-1")), None);
     }
 
     #[tokio::test]
