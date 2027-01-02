@@ -134,7 +134,7 @@ Der Feed enthält **keine** Azure-Felder (Region, Schlüssel, Stimme).
 - **Desktop-Aufrufknöpfe** (Felderübersicht „Aufrufen", Vorbereitungs-Aufruf
   und -Nachruf, SR-Ansage, Ansage-Seite der App) spielen wie heute am PC und
   legen bei `page_audio` zusätzlich einen Eintrag der Art `desktop` an.
-- Der Vertoner meldet einen Herzschlag; ohne Herzschlag seit 10 s steht der
+- Der Vertoner meldet einen Herzschlag; ohne Herzschlag seit 30 s (bis v0.9.499: 10 s) steht der
   Feed auf `aktiv: false, grund: "renderer_weg"`.
 
 ### Die Seite `/ansage` (E1)

@@ -458,8 +458,8 @@ gleiche Schlüssel — je Ansageart der Tabelle. Ein Drift-Test hält die Fixtur
 
 | Risiko | Folge | Gegenmittel |
 |---|---|---|
-| Harte Frist zu knapp | Langsames, aber lebendes WLAN löst die Ersatzstimme aus | Nach E0 von 2,5 s auf 4 s angehoben; Dauer jeder Vertonung im Log; Konstante, per Hotfix änderbar; Merker löscht sich nach gelungener Prüfung |
-| Hintergrundprüfung meldet „erreichbar", die Vertonung scheitert trotzdem | Jede Ansage wartet wieder die Frist ab | Die Frist begrenzt den Schaden auf 4 s; der nächste Netzfehler setzt den Merker erneut |
+| Harte Frist zu knapp | Langsames, aber lebendes WLAN löst die Ersatzstimme aus | Nach E0 von 2,5 s auf 4 s, mit v0.9.500 auf 8 s angehoben; Dauer jeder Vertonung im Log; Konstante, per Hotfix änderbar; Merker löscht sich nach gelungener Prüfung |
+| Hintergrundprüfung meldet „erreichbar", die Vertonung scheitert trotzdem | Jede Ansage wartet wieder die Frist ab | Die Frist begrenzt den Schaden auf 8 s; der nächste Netzfehler setzt den Merker erneut |
 | Absturz der Engine im Prozess | bts-light stürzt mitten im Turnier ab | Dauerlauf in E0 (2.000 Ansagen). Zeigt er einen Absturz, rechnet die Stimme in einem Kindprozess derselben Programmdatei (Sonderaufruf wie `--selbsttest`) — vor der Auslieferung von E2. Schalter aus = Engine wird nie berührt |
 | Offline-Stimme betont Namen falsch | Schlechter verständlich als erhofft | Hörvergleich in E0 entscheidet; Ausnahmeliste; Wörterbuch wirkt wie bei der Windows-Stimme |
 | Phonem-Weg V1 trägt nicht | E2/E3 nicht baubar | ADR 0104: V2 nur nach ausdrücklicher Freigabe; sonst entfallen E2/E3, E1/E4/E5 bleiben |
@@ -553,7 +553,7 @@ und 0105; Konstanten und Zielwerte hier nachtragen. Danach Entscheidung zu Punkt
 - `announcer.ts` `playPrepared` und `tonWeg.mjs`: `mitFrist` um die Vertonung.
 - Vorsicht: `tts_dienste_pruefen` bucht Zeichen — nicht als Hintergrundprüfung verwenden.
 - Log: je Vertonung Dienst, Dauer in Millisekunden, Zeichenzahl und Ausgang (gelungen,
-  Fehlerklasse, harte Frist) — **nie** der Ansagetext. Damit lässt sich die harte Frist von 4 s
+  Fehlerklasse, harte Frist) — **nie** der Ansagetext. Damit lässt sich die harte Frist
   am ersten Turnier nachprüfen.
 
 **E2 — Offline-Stimme als Ersatz** (`security-reviewer` Pflicht: Download, Dateipfade)

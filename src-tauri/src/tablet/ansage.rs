@@ -30,7 +30,10 @@ use super::state::{AnnounceJob, FreetextItem};
 /// Ohne Lebenszeichen des Vertoners seit so langer Zeit gilt die Oberfläche
 /// des Turnier-PCs als weg (Fenster zu, WebView hängt) — der Feed meldet dann
 /// `renderer_weg`, statt Seiten auf Ansagen warten zu lassen, die nie kommen.
-pub const VERTONER_FRIST_MS: u64 = 10_000;
+/// Während er vertont, meldet sich der Vertoner nicht: Die Frist muss daher
+/// zwei Ansagen in Folge an der längsten harten Frist tragen (bis v0.9.499:
+/// 10 s).
+pub const VERTONER_FRIST_MS: u64 = 30_000;
 /// Eine Seite fragt alle 1,5 s; wer 30 s schweigt, hört nicht mehr zu
 /// (dieselbe Frist wie bei den Ansage-Geräten).
 pub const SEITEN_FRIST_MS: u64 = 30_000;
@@ -524,6 +527,9 @@ mod tests {
         let s = AnsageStore::default();
         assert!(!s.vertoner_aktiv(1_000), "nie gesehen = nicht aktiv");
         s.vertoner_lebt(1_000);
+        // Zwei Vertonungen an der längsten Frist dürfen ihn nicht für tot erklären.
+        let zwei = 2 * crate::tts_netzlage::GEMINI_FRIST.as_millis() as u64;
+        assert!(s.vertoner_aktiv(1_000 + zwei + 5_000));
         assert!(s.vertoner_aktiv(1_000 + VERTONER_FRIST_MS - 1));
         assert!(!s.vertoner_aktiv(1_000 + VERTONER_FRIST_MS));
     }
