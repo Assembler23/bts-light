@@ -650,7 +650,15 @@ export interface MonitorDeviceInfo {
   /** Vom Operator explizit gewählte Halle (Hallenname); überschreibt die aus
    *  dem Feld abgeleitete Halle. null = keine explizite Wahl. */
   hall: string | null;
+  /** Kombi-Ausrichtung — nur in der Liste des Slave-PCs (ADR 0112). */
+  comboVertical?: boolean;
 }
+
+/** Was der Slave-PC mit einem Monitor seiner Halle tut (Rust:
+ *  relay_proto::MonitorAuftrag, ADR 0112). */
+export type MonitorAuftrag =
+  | { art: "zuweisen"; target: MonitorTarget | null; comboVertical: boolean | null }
+  | { art: "befehl"; kind: "identify" | "reload" };
 
 /** Eine Disziplin/Konkurrenz/Stufe→Halle-Regel (Rust: config::DisciplineHallRule).
  *  `discipline` = snake_case-Schlüssel (`mens_singles` …) oder `"*"` =
@@ -952,6 +960,9 @@ export interface AppConfig {
    *  Masters. Gesetzt + slave_mode → Hallen-Matches/Freitext kommen aus dem
    *  Cloud-Relay statt BTP. Leer = klassischer LAN-Slave. */
   master_namespace: string;
+  /** Trägt der Slave-PC die Geräte seiner Halle selbst (ADR 0048/0112)?
+   *  Geschrieben nur über `GlobalTeil.slave_mux_enabled`. */
+  slave_mux?: { enabled: boolean };
   /** Einstellungen der gesprochenen Feld-Ansagen. */
   announce: AnnounceConfig;
   /** Hochwertige Cloud-Ansage über Azure Neural TTS (opt-in). */
@@ -1705,6 +1716,7 @@ export interface GlobalTeil {
   slave_mode: boolean;
   btp_nur_lesen: boolean;
   master_namespace: string;
+  slave_mux_enabled: boolean;
   tp_upload: TpUploadConfig;
   tournament_logo: LogoConfig;
 }

@@ -222,6 +222,11 @@ jobs:
       - name: "Kombi-Anzeige: Adresse und Ausrichtung (JS)"
         run: node scripts/test-combo-ansicht.mjs
 
+      # Monitore am Slave-PC (ADR 0112): Hallenfilter der Liste, und dass die
+      # Oberfläche genau die Anzeigen anbietet, die der Turnier-PC annimmt.
+      - name: "Monitore am Slave-PC (JS)"
+        run: node scripts/test-slave-monitore.mjs
+
       # Auto-Scroll-Tempo beim Umsortieren der Spielliste. Tempo 0, wo
       # gescrollt werden muesste, macht die Ziehgeste wieder so hakelig wie
       # vor v0.9.271; Tempo ungleich 0 in der Mitte laesst die Liste wandern,

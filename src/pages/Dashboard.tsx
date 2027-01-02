@@ -21,6 +21,7 @@ import {
 import { extractTournamentGuid, wirksameTurnierGuid } from "../tournamentGuid";
 import { AushangOverlay } from "../components/AushangOverlay";
 import { SlaveDevicesPanel } from "../components/SlaveDevicesPanel";
+import { SlaveMonitorePanel } from "../components/SlaveMonitorePanel";
 import { BadhubAbgleichPanel } from "../components/BadhubAbgleichPanel";
 import { StandbyPanel } from "../components/StandbyPanel";
 import type { NavView } from "../components/SideNav";
@@ -388,6 +389,9 @@ export function Dashboard({ config, status, onNavigate, onConfigSaved }: Props) 
           announceHall={config.announce.announce_hall}
           onPickHall={(h) => void changeAnnounceHall(h)}
         />
+      )}
+      {config.slave_mode && config.master_namespace.trim() !== "" && (
+        <SlaveMonitorePanel halle={config.announce.announce_hall} />
       )}
 
       {/* Liveticker-Status */}

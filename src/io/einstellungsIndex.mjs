@@ -29,7 +29,7 @@ export const ABSCHNITTE = [
     view: "settings",
     titel: "Rolle dieses PCs",
     frueher: ["Ansage-Slave-Modus (zweite Halle)"],
-    begriffe: ["Ansage-Slave", "zweite Halle", "Master-Kopplungs-Code", "Telefon-Code", "Ansage-PC"],
+    begriffe: ["Ansage-Slave", "zweite Halle", "Master-Kopplungs-Code", "Telefon-Code", "Ansage-PC", "ferne Halle", "Geräte dieser Halle"],
   },
   {
     id: "section-liveticker",

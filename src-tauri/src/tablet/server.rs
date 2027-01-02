@@ -528,7 +528,7 @@ impl ServerCtx {
     /// gegenläufig umzustellen ist längenerhaltend, und Windows-Zeitstempel
     /// rücken nur im ~15,6-ms-Takt vor. Gelesen wird die Datei von jedem
     /// Kombi-Poll (Sekundentakt je Gerät), geschrieben nur beim Einstellen.
-    fn combo_dirs(&self) -> Arc<monitor::ComboDirStore> {
+    pub(crate) fn combo_dirs(&self) -> Arc<monitor::ComboDirStore> {
         let pfad = self
             .assignments_path
             .with_file_name(monitor::MONITOR_COMBO_DIR_FILE);
@@ -1152,7 +1152,7 @@ async fn lobby_page(State(ctx): State<Arc<ServerCtx>>) -> impl IntoResponse {
 }
 
 /// Rendert `anzeige.html`. `base` endet mit `/` (LAN `/`).
-fn render_anzeige_html(base: &str, pin: &str) -> String {
+pub(super) fn render_anzeige_html(base: &str, pin: &str) -> String {
     assets::aktiv()
         .seite(Seite::Anzeige)
         .replace("__BASE__", base)
@@ -1729,7 +1729,7 @@ async fn monitor_device_page() -> impl IntoResponse {
 }
 
 /// Rendert `tafel.html` mit den Platzhaltern (wie [`render_monitor_html`]).
-fn render_tafel_html(mode: &str, base: &str, court_label: &str) -> String {
+pub(super) fn render_tafel_html(mode: &str, base: &str, court_label: &str) -> String {
     assets::aktiv()
         .seite(Seite::Tafel)
         .replace("__MODE__", mode)

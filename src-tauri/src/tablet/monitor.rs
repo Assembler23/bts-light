@@ -534,6 +534,51 @@ pub fn read_assignments(path: &Path) -> HashMap<String, MonitorTarget> {
     migrated
 }
 
+/// Eine Zuweisung zur Zeit: Lesen, Ändern und Schreiben der Gerätedateien
+/// gehören zusammen. Seit ADR 0112 schreiben zwei Wege (die Oberfläche und
+/// die ferne Halle) — ohne Sperre ginge eine von zwei gleichzeitigen
+/// Änderungen verloren.
+static GERAETE_DATEIEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn geraete_dateien_sperren() -> std::sync::MutexGuard<'static, ()> {
+    GERAETE_DATEIEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Setzt das Anzeige-Ziel eines Geräts (`None` = aufheben) und — falls
+/// genannt — seine Kombi-Ausrichtung. **Der** Schreibweg für die Oberfläche
+/// des Turnier-PCs und für die ferne Halle (ADR 0112).
+///
+/// Erst die Ausrichtung, dann die Zuweisung (ADR 0049): Zwei Dateien sind nie
+/// gemeinsam atomar — in der anderen Reihenfolge stünde der TV schon auf der
+/// Kombi, während noch die alte Ausrichtung gälte. `combo_vertical = None`
+/// heißt **unverändert**, nicht „übereinander".
+pub fn zuweisung_setzen(
+    assign_path: &Path,
+    device_id: &str,
+    target: Option<MonitorTarget>,
+    combo_vertical: Option<bool>,
+) -> std::io::Result<()> {
+    let _sperre = geraete_dateien_sperren();
+    if combo_vertical.is_some() {
+        let dir_path = assign_path.with_file_name(MONITOR_COMBO_DIR_FILE);
+        let mut store = read_combo_dirs(&dir_path);
+        store.apply_combo_dir(device_id, combo_vertical);
+        write_combo_dirs(&dir_path, &store)?;
+    }
+    let mut map = read_assignments(assign_path);
+    match target {
+        Some(t) => {
+            map.insert(device_id.to_string(), t);
+        }
+        None => {
+            map.remove(device_id);
+        }
+    }
+    write_assignments(assign_path, &map)
+}
+
 /// Schreibt die Geräte→Target-Zuweisungen als JSON (v3-Format).
 pub fn write_assignments(path: &Path, map: &HashMap<String, MonitorTarget>) -> std::io::Result<()> {
     let json = serde_json::to_string_pretty(map).unwrap_or_else(|_| "{}".to_string());

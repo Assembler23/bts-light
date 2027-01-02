@@ -8,8 +8,8 @@ const POLL_MS = 5000;
 /**
  * Geräte-Anschluss der fernen Halle (Slave, Weg A / Direkt-Cloud).
  *
- * In der fernen Halle hängen Tablets und TVs **direkt** am Cloud-Relay des
- * Masters — nicht am Slave-PC. Der Slave-PC sagt nur an. Diese Ansicht liefert
+ * Kiosk-Tablets und Monitor-Pis finden den Slave-PC im Hallennetz von selbst
+ * (ADR 0048/0112). Für alle anderen Geräte liefert diese Ansicht
  * der Crew vor Ort die Adressen ihrer Felder, ohne auf den Master-Bildschirm
  * schauen zu müssen: je Feld ein scannbarer **Tablet-QR** und der **Monitor-
  * Link** für den TV.
@@ -68,9 +68,10 @@ export function SlaveDevicesPanel({
         )}
       </div>
       <p className="text-sm text-violet-800">
-        Tablets und TVs dieser Halle verbinden sich <strong>direkt über die
-        Cloud</strong> mit dem Master. Am Feld den <strong>Tablet-QR</strong>{" "}
-        scannen; am TV den <strong>Monitor-Link</strong> im Browser öffnen.
+        <strong>Kiosk-Tablets und Monitor-Pis</strong> im Netz dieses PCs
+        verbinden sich von selbst. Für andere Geräte: am Feld den{" "}
+        <strong>Tablet-QR</strong> scannen, am TV den{" "}
+        <strong>Monitor-Link</strong> öffnen (braucht Internet am Gerät).
       </p>
 
       {/* Hallen-Auswahl (aus der Relay-Feldliste; steuert Ansage + Filter). */}

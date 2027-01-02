@@ -979,10 +979,20 @@ async fn sync_monitor_control(ctx: &ServerCtx, install_id: &str, last_fp: &Mutex
         .iter()
         .filter_map(|(k, t)| t.court_id().map(|c| (k.clone(), c)))
         .collect();
+    // Ausrichtung der Kombi-Geräte (ADR 0049) — die Seite fragt in der Cloud
+    // den Relay, und der kennt die Datei dieses PCs nicht.
+    let dirs = ctx.combo_dirs();
+    let combo_vertical = targets
+        .iter()
+        .filter(|(_, t)| matches!(t, relay_proto::MonitorTarget::CourtCombo { .. }))
+        .map(|(id, _)| (id.clone(), dirs.vertikal_fuer(id)))
+        .collect();
     let control = MonitorControl {
         assignments,
         targets,
         commands: ctx.tablet.monitor_commands(),
+        combo_vertical,
+        fern_auftraege: true,
     };
     let fp = serde_json::to_string(&control).unwrap_or_default();
     let geaendert = fp != *last_fp.lock().unwrap();
@@ -1124,6 +1134,21 @@ async fn handle_frame(
                     monitor::now_ms(),
                 );
                 let _ = tx.send(text(&HostFrame::MeetingpointAck {
+                    req_id,
+                    ok: result.is_ok(),
+                    error: result.err(),
+                }));
+            });
+        }
+        // Monitor-Auftrag der fernen Halle (ADR 0112): dieselben Dateien und
+        // derselbe Schreibweg wie an der eigenen Oberfläche. In einem eigenen
+        // Task wie der Check-in — er schreibt auf die Platte.
+        RelayFrame::MonitorAuftrag { req_id, body } => {
+            let ctx = ctx.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let result = crate::tablet::monitor_auftrag::ausfuehren(&ctx, body);
+                let _ = tx.send(text(&HostFrame::MonitorAuftragAck {
                     req_id,
                     ok: result.is_ok(),
                     error: result.err(),
@@ -1610,7 +1635,13 @@ pub async fn fetch_courts(namespace: &str) -> Vec<CourtBrief> {
     if !valid_relay_namespace(namespace) {
         return Vec::new();
     }
-    let url = format!("{}/{namespace}/courts", relay_http());
+    fetch_courts_von(&format!("{}/{namespace}", relay_http())).await
+}
+
+/// [`fetch_courts`] gegen eine fertige Namespace-Adresse — die Slave-Brücke
+/// kennt ihre schon, und ihr Test setzt dort einen nachgebauten Relay ein.
+pub async fn fetch_courts_von(basis: &str) -> Vec<CourtBrief> {
+    let url = format!("{basis}/courts");
     let fetch = async {
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(8))

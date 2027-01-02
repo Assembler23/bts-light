@@ -5,6 +5,18 @@ werden über das Auto-Update (badhub.de) ausgeliefert; Tablet-Änderungen
 erreichen den Cloud-Modus zusätzlich sofort über den Relay-Redeploy.
 
 
+## v0.9.499
+
+**Nur zwischen zwei Turnieren einspielen, und zwar auf Turnier-PC und Slave-PC.**
+
+- **Ferne Halle: Kiosk-Tablets gehen ohne Handgriff** – der Slave-PC verbindet Tablets und Monitore seiner Halle jetzt
+  von sich aus selbst. Bisher zeigten die Felder der Feldwahl auf badhub.de, und die Kiosk-App ließ den Tipp darauf
+  stumm ins Leere laufen. Bestehende Slave-PCs stellen sich beim ersten Start um. Der Slave-PC muss dann durchlaufen;
+  abschaltbar unter Einstellungen → Rolle dieses PCs.
+- **Monitore am Slave-PC zuordnen** – neu auf seinem Dashboard: **Monitore dieser Halle** mit Feld, Zähltafel, Kombi,
+  Court-Übersicht, In Vorbereitung und Werbung, dazu Identifizieren und Neu laden. Der Turnier-PC prüft und speichert.
+- **Kombi in der fernen Halle auch nebeneinander** – die Ausrichtung kommt jetzt dort an.
+- **Zähltafel und „Mehr → Anzeige“** funktionieren in der fernen Halle auch über den Slave-PC.
 
 ## v0.9.498
 

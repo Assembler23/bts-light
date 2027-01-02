@@ -627,6 +627,8 @@ export function SetupWizard({
   }
   const tpGuidPasst = tpGuid !== "" && tpGuidJetzt === tpGuid;
   // Cloud-Ansage-Slave: Kopplungs-Code des Masters (leer = LAN-Slave, liest BTP).
+  // Slave-PC trägt die Geräte seiner Halle (ADR 0112); fehlt = Vorgabe an.
+  const [slaveMux, setSlaveMux] = useState(initialConfig.slave_mux?.enabled ?? true);
   const [masterNamespace, setMasterNamespace] = useState(
     initialConfig.master_namespace ?? "",
   );
@@ -780,6 +782,7 @@ export function SetupWizard({
         ),
       },
       master_namespace: masterNamespace.trim(),
+      slave_mux_enabled: slaveMux,
       tournament_logo: {
         data: logoData,
         mime: logoMime,
@@ -1167,9 +1170,9 @@ export function SetupWizard({
               </span>
               <span className="mt-1 block text-violet-800">
                 Dieser Rechner <strong>sagt nur an</strong> (keine Feldvergabe,
-                kein Liveticker). Die <strong>Tablets und TVs</strong> dieser
-                Halle hängen <strong>direkt über die Cloud</strong> am Master —
-                ihre QR-Codes/Links erscheinen nach dem Koppeln auf dem{" "}
+                kein Liveticker) und verbindet die <strong>Tablets und TVs</strong>{" "}
+                seiner Halle mit dem Master. QR-Codes, Links und die Monitore
+                dieser Halle erscheinen nach dem Koppeln auf dem{" "}
                 <strong>Dashboard</strong>. Den Master (mit der laufenden
                 BTP-Steuerung) gibt es genau einmal; beliebig viele Slaves dürfen
                 mitlaufen. Trage unten den <strong>Master-Kopplungs-Code</strong>{" "}
@@ -1232,6 +1235,31 @@ export function SetupWizard({
                 Feld leer lassen = klassischer <strong>LAN-Slave</strong> (liest
                 BTP direkt im selben Netz).
               </p>
+              <label className="mt-3 flex items-start gap-2.5 border-t border-violet-200 pt-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={slaveMux}
+                  onChange={(e) => setSlaveMux(e.currentTarget.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="font-semibold text-violet-900">
+                    Geräte dieser Halle über diesen PC verbinden
+                  </span>
+                  <span className="mt-1 block text-violet-800">
+                    Empfohlen und für Kiosk-Tablets nötig. Der PC muss dann
+                    durchlaufen. Ohne Häkchen hängt jedes Gerät einzeln an
+                    badhub.de.
+                  </span>
+                  {slaveMux !== (initialConfig.slave_mux?.enabled ?? true) && (
+                    <span className="mt-1 block rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+                      Nur <strong>zwischen zwei Turnieren</strong> umstellen: Die
+                      Geräte wechseln ihre Adresse, ein noch nicht übertragenes
+                      Ergebnis geht dabei verloren.
+                    </span>
+                  )}
+                </span>
+              </label>
             </div>
           )}
 

@@ -15,6 +15,7 @@ pub mod match_times;
 pub mod mdns;
 pub mod meetingpoint;
 pub mod monitor;
+pub mod monitor_auftrag;
 pub mod officials;
 pub mod perf;
 pub mod predict;

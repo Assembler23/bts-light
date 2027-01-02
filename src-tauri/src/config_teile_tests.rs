@@ -403,6 +403,7 @@ fn global_json(alt: &AppConfig) -> serde_json::Value {
         "slave_mode": false,
         "btp_nur_lesen": false,
         "master_namespace": "",
+        "slave_mux_enabled": false,
         "tp_upload": alt.tp_upload,
         "tournament_logo": alt.tournament_logo
     })
@@ -414,6 +415,11 @@ fn global_spiegelt_die_turnier_kennung_und_laesst_funktionen_stehen() {
     let neu = teile_anwenden(&alt, vec![teil(global_json(&alt))]).unwrap();
     assert_eq!(neu.tournament_uuid, neu.checkin.tournament_uuid);
     assert!(neu.connection_mode.lan_enabled() && neu.connection_mode.cloud_enabled());
+    assert!(!neu.slave_mux.enabled, "Schalter aus den Einstellungen");
+    assert!(
+        neu.slave_mux.vorgabe_uebernommen,
+        "die Wahl überlebt den nächsten Start"
+    );
     assert_eq!(neu.badhub_turnier, alt.badhub_turnier);
     assert_eq!(neu.install_id, alt.install_id);
     assert!(neu.auto_assign_paused, "Pause unberührt");

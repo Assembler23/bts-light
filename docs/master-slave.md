@@ -112,22 +112,34 @@ Das ist der Punkt, an dem die meisten Missverständnisse entstehen:
 
 | Gerät in der fernen Halle | Hängt an | Warum |
 |---|---|---|
-| Zähl-Tablets | **direkt am Master** (über badhub.de) | Das Ergebnis muss nach BTP, und BTP hat nur der Master. |
-| Court-Monitore / TV-Anzeigen | **direkt am Master** | Sie zeigen den Spielstand, den der Master verteilt. |
+| Zähl-Tablets | am **Slave**, der alles an den Master weiterreicht | Kiosk-Tablets finden nur einen PC im eigenen Hallennetz. Das Ergebnis geht weiter zum Master — nur er hat BTP. |
+| Court-Monitore / TV-Anzeigen | am **Slave**, ebenso | Sie zeigen den Spielstand, den der Master verteilt. |
 | Ansagen | am **Slave** | Ton kommt aus den Lautsprechern vor Ort. Die Aufrufe der Turnierleitung kommen über badhub.de vom Master. |
 
-Der Slave ist also **kein Zwischenhändler für Spieldaten**. Er sitzt daneben und
-redet. Ein Ergebnis, das in Halle 2 auf einem Tablet eingetragen wird, geht
-nicht über den Slave, sondern direkt zum Master und von dort nach BTP.
+Der Slave **reicht nur durch**: Er speichert keine Ergebnisse und entscheidet
+nichts. Ein Ergebnis aus Halle 2 geht über ihn und badhub.de zum Master und von
+dort nach BTP. **Der Slave-PC muss deshalb durchlaufen** — ist er aus, sind alle
+Geräte seiner Halle weg. (Bis v0.9.498 hingen die Geräte einzeln an badhub.de;
+das geht weiter, wenn du am Slave unter Einstellungen → Rolle dieses PCs das
+Häkchen **Geräte dieser Halle über diesen PC verbinden** entfernst. Nur zwischen
+zwei Turnieren umstellen.)
+<!-- pruef: "Geräte dieser Halle über diesen PC verbinden" in src/pages/SetupWizard.tsx -->
 
 Damit die Crew in der fernen Halle ihre Feld-Adressen und QR-Codes nicht beim
 Master erfragen muss, zeigt der Slave sie auf seiner eigenen Oberfläche an —
 gefiltert auf seine Halle.
 
-**Ausnahme für ältere Anzeige-Geräte:** Court-Monitor-Pis suchen ihren Server
-im lokalen Netz und kennen keine Internet-Adresse. Damit sie auch in der fernen
-Halle funktionieren, ohne dass jemand etwas umkonfiguriert, betreibt der Slave
-dort eine kleine Brücke, die sie an den Master weiterreicht.
+### Monitore in der fernen Halle zuordnen
+
+Das geht seit v0.9.499 direkt am Slave-PC: **Dashboard → Monitore dieser
+Halle**. Dort steht jeder gemeldete Monitor mit dem Code, den der TV zeigt.
+Anzeige auswählen, fertig — auch die Kombi mit Feldern neben- oder übereinander.
+Bist du unsicher, welcher TV gemeint ist, tippe auf **Identifizieren**.
+<!-- pruef: "Monitore dieser Halle" in src/components/SlaveMonitorePanel.tsx -->
+
+Ein Monitor ohne festes Feld (neu, Übersicht oder Werbung) erscheint dort auch
+dann, wenn er in einer anderen fernen Halle hängt. Siegerehrung und einzelne
+Werbebilder wählst du weiter am Turnier-PC.
 
 ## Was nur der Master kann
 
@@ -173,9 +185,11 @@ Ausfallsicherung. Fällt der Master aus, steht das Turnier, bis er wieder läuft
 oder seine Identität auf einen anderen Rechner umgezogen ist.
 
 **„Jede Halle braucht ihren eigenen Rechner."** Nur, wenn dort angesagt werden
-soll. Tablets und Anzeigen brauchen keinen.
+soll oder Kiosk-Tablets und Monitor-Pis hängen. Ein Tablet oder TV, an dem du die
+Internet-Adresse selbst öffnest, braucht keinen.
 
-**„Ich stelle in der zweiten Halle die Felder ein."** Der Slave steuert nichts.
+**„Ich stelle in der zweiten Halle die Felder ein."** Der Slave ordnet nur seine
+Monitore zu.
 Feldvergabe, Sperren und Reihenfolge laufen am Master oder über die
 Turnierleitungs-Oberfläche.
 

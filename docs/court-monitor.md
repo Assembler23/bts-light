@@ -1260,11 +1260,9 @@ Relay): Der Relay liefert dieselbe Seite unter `/{ns}/info/combo` und den Stand
 unter `/{ns}/info/combo/state`. Der Pfad liegt bewusst unter `/info/`, weil die
 Slave-Brücke nur `/info/*` durchreicht — so braucht weder der Turnier-PC noch
 der Slave-PC ein Update. Die Seite leitet ihren Basis-Pfad aus der eigenen
-Adresse ab. **Grenze:** Die Ausrichtung je Gerät (unten) kennt nur der
-Turnier-PC; über die Cloud stehen die Felder übereinander. Übergangslösung für
-einzelne Geräte: Geräte-ID (eine je Zeile) in
-`/opt/bts-relay/kombi-nebeneinander.txt` auf dem Server eintragen — wirkt beim
-nächsten Abruf, ohne Neustart.
+Adresse ab. Die Ausrichtung je Gerät (unten) schickt der Turnier-PC seit
+v0.9.499 mit (`MonitorControl.comboVertical`, ADR 0112); bei einem älteren
+stehen die Felder übereinander.
 
 ### Ausrichtung je Gerät (seit v0.9.270)
 
