@@ -3228,6 +3228,20 @@ struct ComboQuery {
     device: Option<String>,
 }
 
+/// Rückfall für einen Turnier-PC bis v0.9.498, der die Kombi-Ausrichtung noch
+/// nicht mitschickt: eine Geräte-ID je Zeile = Felder nebeneinander. Kann mit
+/// dem letzten solchen Turnier-PC entfallen.
+const KOMBI_NEBENEINANDER_DATEI: &str = "/opt/bts-relay/kombi-nebeneinander.txt";
+
+/// Ausrichtung einer Kombi: das Wort des Turnier-PCs; die Liste nur, wenn er
+/// zu alt ist, um eines zu schicken.
+fn kombi_ausrichtung(control: &MonitorControl, geraet: Option<&str>, liste: &str) -> Option<bool> {
+    let geraet = geraet.filter(|g| !g.is_empty())?;
+    control.combo_vertical.get(geraet).copied().or_else(|| {
+        (!control.fern_auftraege && liste.lines().any(|z| z.trim() == geraet)).then_some(true)
+    })
+}
+
 /// Höchstens so viele Felder zeigt eine Kombi-Anzeige (wie am LAN-Server).
 const MAX_KOMBI_FELDER: usize = 3;
 
@@ -3309,6 +3323,8 @@ async fn combo_state(
             break;
         }
     }
+    // Vor dem Schloss: Ein Dateizugriff darf die anderen nicht aufhalten.
+    let liste = std::fs::read_to_string(KOMBI_NEBENEINANDER_DATEI).unwrap_or_default();
     let map = broker.namespaces.lock().await;
     let jetzt = now_ms();
     if let Some(antwort) = sperre(anzeige_lage(map.get(&ns), jetzt, broker.start_ms), &headers) {
@@ -3318,10 +3334,8 @@ async fn combo_state(
     let felder: Vec<serde_json::Value> = namespace
         .map(|n| ids.iter().filter_map(|&id| kombi_feld(n, id)).collect())
         .unwrap_or_default();
-    let vertical = namespace.and_then(|n| {
-        let geraet = q.device.as_deref()?;
-        n.monitor_control.combo_vertical.get(geraet).copied()
-    });
+    let vertical =
+        namespace.and_then(|n| kombi_ausrichtung(&n.monitor_control, q.device.as_deref(), &liste));
     let mut rumpf = serde_json::json!({
         "courts": felder,
         "serverNowMs": jetzt,
@@ -13973,6 +13987,21 @@ mod tests {
         body: axum::Json<relay_proto::MonitorAuftragBody>,
     ) -> Response {
         monitor_auftrag(State(b), Path(ns), body).await
+    }
+
+    #[test]
+    fn kombi_ausrichtung_folgt_dem_turnier_pc_und_faellt_nur_bei_altem_auf_die_liste() {
+        let liste = "pi-1\r\n pi-2 \n\n";
+        let mut c = relay_proto::MonitorControl::default();
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-2"), liste), Some(true));
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-"), liste), None);
+        assert_eq!(kombi_ausrichtung(&c, Some(""), liste), None);
+        assert_eq!(kombi_ausrichtung(&c, None, liste), None);
+        // Neuer Turnier-PC: nur sein Wort zählt.
+        c.fern_auftraege = true;
+        c.combo_vertical.insert("pi-1".into(), false);
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-1"), liste), Some(false));
+        assert_eq!(kombi_ausrichtung(&c, Some("pi-2"), liste), None);
     }
 
     #[tokio::test]

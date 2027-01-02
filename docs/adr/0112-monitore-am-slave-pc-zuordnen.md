@@ -28,7 +28,8 @@ Turnier am 02.01.2027, zwei Hallen ohne gemeinsames Netz:
 3. **Grenzen prüft der Turnier-PC:** nur Geräte, die sich gerade über die Cloud melden und nicht in
    seinem eigenen Netz hängen; nur Felder der genannten Halle; nur Anzeigen aus einer Positivliste.
    Der Relay weist fremde Geräte vorher ab und deckelt (4 offen, 5 je Sekunde und Turnier).
-4. **Die Kombi-Ausrichtung reist im `MonitorControl` mit** (`comboVertical`).
+4. **Die Kombi-Ausrichtung reist im `MonitorControl` mit** (`comboVertical`). Für einen Turnier-PC
+   bis v0.9.498 liest der Relay weiter die Liste `/opt/bts-relay/kombi-nebeneinander.txt`.
 
 ## Alternativen
 
